@@ -1,0 +1,48 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1798018914893,
+      "tag": "0000_init_v3_foundation",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798041228427,
+      "tag": "0001_lock_public_api_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798052866041,
+      "tag": "0002_ai_commentary_metadata",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798074157698,
+      "tag": "0003_ai_commentary_batches",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798074641537,
+      "tag": "0004_ai_commentary_usage_latency",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798075185384,
+      "tag": "0005_ai_commentary_lifecycle_cursor",
+      "breakpoints": true
+    }
+  ]
+}

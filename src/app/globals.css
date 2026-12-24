@@ -1,0 +1,113 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  /* Typography (design-system/krikbuzz-live/MASTER.md) */
+  --font-bebas: 'Bebas Neue', Impact, 'Arial Narrow', sans-serif;
+  --font-source-sans: 'Source Sans 3', system-ui, -apple-system, sans-serif;
+
+  /* Light Theme — Clean Broadcast Surfaces */
+  color-scheme: light;
+  --color-primary: #dc2626;
+  --color-primary-hover: #b91c1c;
+  --color-on-primary: #ffffff;
+  --color-secondary: #ef4444;
+  --color-background: #f8fafc;
+  --color-surface: #ffffff;
+  --color-surface-elevated: #f1f5f9;
+  --color-surface-warm: #fef2f2;
+  --color-hero-from: #ffffff;
+  --color-hero-to: #fef2f2;
+  --color-text: #0f172a;
+  --color-text-secondary: #334155;
+  --color-text-muted: #64748b;
+  --color-border: #e2e8f0;
+  --color-border-strong: #cbd5e1;
+  --color-border-accent: #fecaca;
+  --color-input-bg: #ffffff;
+  --color-ring: #dc2626;
+  --color-header-bg: rgba(255, 255, 255, 0.94);
+
+  /* Compatibility aliases */
+  --color-foreground: var(--color-text);
+  --color-card: var(--color-surface);
+  --color-card-foreground: var(--color-text);
+  --color-muted: var(--color-surface-elevated);
+  --color-muted-foreground: var(--color-text-muted);
+  --color-border-subtle: var(--color-border);
+
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.06);
+  --shadow-lg: 0 10px 24px rgba(15, 23, 42, 0.09);
+}
+
+html.dark,
+[data-theme='dark'] {
+  /* Dark Theme — Deep Sports Broadcast Navy */
+  color-scheme: dark;
+  --color-primary: #dc2626;
+  --color-primary-hover: #ef4444;
+  --color-on-primary: #ffffff;
+  --color-secondary: #f87171;
+  --color-background: #0b1120;
+  --color-surface: #111827;
+  --color-surface-elevated: #1e293b;
+  --color-surface-warm: #1f1419;
+  --color-hero-from: #111827;
+  --color-hero-to: #1b1624;
+  --color-text: #f8fafc;
+  --color-text-secondary: #cbd5e1;
+  --color-text-muted: #94a3b8;
+  --color-border: #1e293b;
+  --color-border-strong: #334155;
+  --color-border-accent: #7f1d1d;
+  --color-input-bg: #0f172a;
+  --color-ring: #f87171;
+  --color-header-bg: rgba(11, 17, 32, 0.92);
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 6px 16px rgba(0, 0, 0, 0.4);
+  --shadow-lg: 0 12px 28px rgba(0, 0, 0, 0.5);
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: hidden;
+  }
+
+  body {
+    background-color: var(--color-background);
+    color: var(--color-text);
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+    overflow-x: hidden;
+    transition: background-color 180ms ease, color 180ms ease;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+}
+
+.kb-hero {
+  background: linear-gradient(135deg, var(--color-hero-from) 0%, var(--color-hero-to) 100%);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
