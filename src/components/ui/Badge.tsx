@@ -19,18 +19,34 @@ export function isCompletedStatus(status: MatchStatus): boolean {
   return status === 'completed' || status === 'abandoned' || status === 'no_result';
 }
 
+const BADGE_BASE =
+  'inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold uppercase leading-none tracking-wide';
+
+export function LiveDot({ className }: { className?: string }) {
+  return (
+    <span className={cn('relative inline-flex h-1.5 w-1.5', className)} aria-hidden="true">
+      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-current opacity-60 motion-reduce:hidden" />
+      <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-current" />
+    </span>
+  );
+}
+
 export function MatchStatusBadge({ status }: { status: MatchStatus }) {
   if (status === 'live' || status === 'super_over_in_progress') {
     return (
-      <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-kb-primary px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wide text-white">
-        <Radio className="h-3.5 w-3.5" aria-hidden="true" />
+      <span className={cn(BADGE_BASE, 'bg-kb-live text-kb-on-primary')}>
+        {status === 'super_over_in_progress' ? (
+          <Radio className="h-3.5 w-3.5" aria-hidden="true" />
+        ) : (
+          <LiveDot />
+        )}
         {status === 'super_over_in_progress' ? 'Super Over' : 'Live'}
       </span>
     );
   }
   if (status === 'innings_break' || status === 'super_over_pending') {
     return (
-      <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wide text-amber-900 dark:bg-amber-950/70 dark:text-amber-200">
+      <span className={cn(BADGE_BASE, 'border border-kb-warning-border bg-kb-warning-bg text-kb-warning')}>
         <Timer className="h-3.5 w-3.5" aria-hidden="true" />
         {status === 'innings_break' ? 'Innings Break' : 'Super Over Soon'}
       </span>
@@ -38,7 +54,7 @@ export function MatchStatusBadge({ status }: { status: MatchStatus }) {
   }
   if (status === 'interrupted') {
     return (
-      <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wide text-amber-900 dark:bg-amber-950/70 dark:text-amber-200">
+      <span className={cn(BADGE_BASE, 'border border-kb-warning-border bg-kb-warning-bg text-kb-warning')}>
         <CloudRain className="h-3.5 w-3.5" aria-hidden="true" />
         Interrupted
       </span>
@@ -48,7 +64,7 @@ export function MatchStatusBadge({ status }: { status: MatchStatus }) {
     const label =
       status === 'toss_completed' ? 'Toss Done' : status === 'ready' ? 'Ready' : 'Upcoming';
     return (
-      <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-kb-elevated px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wide text-kb-fg-secondary">
+      <span className={cn(BADGE_BASE, 'border border-kb-border bg-kb-elevated text-kb-fg-secondary')}>
         <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />
         {label}
       </span>
@@ -57,7 +73,7 @@ export function MatchStatusBadge({ status }: { status: MatchStatus }) {
   const label =
     status === 'abandoned' ? 'Abandoned' : status === 'no_result' ? 'No Result' : 'Completed';
   return (
-    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wide text-emerald-900 dark:bg-emerald-950/70 dark:text-emerald-200">
+    <span className={cn(BADGE_BASE, 'border border-kb-success-border bg-kb-success-bg text-kb-success')}>
       <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
       {label}
     </span>
@@ -68,7 +84,7 @@ export function FormatBadge({ format, className }: { format: MatchFormat; classN
   return (
     <span
       className={cn(
-        'inline-flex shrink-0 items-center rounded border border-kb-border-strong bg-kb-elevated px-2 py-0.5 font-mono text-xs font-semibold uppercase text-kb-fg-secondary',
+        'inline-flex shrink-0 items-center rounded-md border border-kb-border-strong bg-kb-elevated px-2 py-1 font-mono text-[11px] font-semibold uppercase leading-none text-kb-fg-secondary',
         className
       )}
     >

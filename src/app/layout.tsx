@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
 import { ThemeProvider } from '@/components/theme/ThemeProvider';
+import { SessionProvider } from '@/components/auth/SessionProvider';
 import { Navbar } from '@/components/layout/Navbar';
+import { MobileNav } from '@/components/layout/MobileNav';
 import { Footer } from '@/components/layout/Footer';
 import './globals.css';
 
@@ -28,23 +30,26 @@ export default function RootLayout({
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
-          href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Source+Sans+3:wght@400;500;600;700&display=swap"
+          href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&display=swap"
           rel="stylesheet"
         />
       </head>
       <body className="flex min-h-screen flex-col bg-kb-bg font-sans text-kb-fg antialiased">
         <ThemeProvider>
-          <a
-            href="#main-content"
-            className="sr-only z-50 rounded-md bg-kb-primary px-4 py-2 text-sm font-semibold text-white focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
-          >
-            Skip to main content
-          </a>
-          <Navbar />
-          <main id="main-content" className="min-w-0 flex-1">
-            {children}
-          </main>
-          <Footer />
+          <SessionProvider>
+            <a
+              href="#main-content"
+              className="sr-only z-50 rounded-md bg-kb-primary px-4 py-2 text-sm font-semibold text-kb-on-primary focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
+            >
+              Skip to main content
+            </a>
+            <Navbar />
+            <main id="main-content" className="min-w-0 flex-1">
+              {children}
+            </main>
+            <Footer />
+            <MobileNav />
+          </SessionProvider>
         </ThemeProvider>
       </body>
     </html>

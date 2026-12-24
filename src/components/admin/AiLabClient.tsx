@@ -5,7 +5,6 @@ import Link from 'next/link';
 import {
   ArrowLeft,
   CheckCircle2,
-  Loader2,
   Send,
   ShieldAlert,
   Sparkles,
@@ -13,6 +12,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { Button, ErrorState } from '@/components/ui/States';
+import { Alert } from '@/components/ui/Alert';
 
 const DEFAULT_PROMPT =
   'You are an expert cricket assistant for Krikbuzz Live. Explain the difference between run rate and required run rate using a simple T20 cricket example.';
@@ -145,7 +145,7 @@ export function AiLabClient() {
 
   if (authState === 'loading') {
     return (
-      <div className="mx-auto max-w-[1280px] px-4 py-12 text-sm text-kb-fg-muted">
+      <div className="mx-auto max-w-[1280px] px-4 py-12 text-sm text-kb-fg-muted" role="status">
         Checking admin access…
       </div>
     );
@@ -153,7 +153,7 @@ export function AiLabClient() {
 
   if (authState === 'denied') {
     return (
-      <div className="mx-auto max-w-[640px] px-4 py-16">
+      <div className="mx-auto max-w-[640px] px-4 py-12 sm:py-16">
         <ErrorState
           title="Administrator access required"
           message="Sign in with an administrator account to send live test requests to Gnani Evon."
@@ -162,7 +162,7 @@ export function AiLabClient() {
         <div className="mt-4 text-center">
           <Link
             href="/login"
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-kb-primary px-4 py-2 text-sm font-semibold text-white hover:bg-kb-primary-hover"
+            className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg bg-kb-primary px-4 text-sm font-semibold text-kb-on-primary shadow-sm transition-colors hover:bg-kb-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kb-ring focus-visible:ring-offset-2 focus-visible:ring-offset-kb-bg"
           >
             <ShieldAlert className="h-4 w-4" aria-hidden="true" /> Sign in
           </Link>
@@ -174,22 +174,22 @@ export function AiLabClient() {
   const diag = current?.diagnostics ?? null;
 
   return (
-    <div className="mx-auto max-w-[1280px] space-y-6 px-3 py-6 sm:space-y-8 sm:px-6 sm:py-8">
+    <div className="mx-auto max-w-[1280px] space-y-5 px-3 py-4 sm:space-y-7 sm:px-6 sm:py-8">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
+        <div className="min-w-0">
           <Link
             href="/admin"
-            className="mb-2 inline-flex items-center gap-1.5 text-sm font-medium text-kb-fg-muted hover:text-kb-fg"
+            className="mb-1 inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 text-sm font-medium text-kb-fg-muted transition-colors hover:text-kb-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kb-ring"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Back to Admin Console
           </Link>
-          <h1 className="flex items-center gap-2 font-heading text-3xl tracking-wide text-kb-fg sm:text-4xl">
+          <h1 className="flex items-center gap-2 text-2xl font-bold leading-tight tracking-tight text-kb-fg min-[375px]:text-3xl sm:text-4xl">
             <Sparkles className="h-6 w-6 text-kb-primary" aria-hidden="true" />
             Gnani AI Lab
           </h1>
-          <p className="text-sm text-kb-fg-muted">
+          <p className="mt-0.5 text-sm leading-6 text-kb-fg-muted">
             Send real server-proxied test requests to Gnani Evon via{' '}
-            <code className="rounded bg-kb-elevated px-1.5 py-0.5 text-xs text-kb-fg">
+            <code className="rounded bg-kb-elevated px-1.5 py-0.5 font-mono text-xs text-kb-fg-secondary">
               POST /api/ai/test
             </code>
             . Credentials remain strictly server-side.
@@ -197,14 +197,14 @@ export function AiLabClient() {
         </div>
       </div>
 
-      {/* Prompt Composer */}
-      <section className="rounded-xl border border-kb-border bg-kb-surface p-4 sm:p-6">
-        <form onSubmit={handleSubmit} className="space-y-4">
+      {/* Prompt composer */}
+      <section className="kb-card p-4 sm:p-6">
+        <form onSubmit={handleSubmit} className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label htmlFor="ai-lab-prompt" className="text-sm font-semibold text-kb-fg">
               Test Prompt
             </label>
-            <span className="text-xs text-kb-fg-muted tabular-nums">
+            <span className="text-xs tabular-nums text-kb-fg-muted">
               {prompt.trim().length} / 2000 chars
             </span>
           </div>
@@ -216,26 +216,24 @@ export function AiLabClient() {
             value={prompt}
             onChange={e => setPrompt(e.target.value)}
             placeholder="Enter a cricket prompt to send to Gnani Evon…"
-            className="w-full rounded-lg border-kb-border-strong bg-kb-input p-3 text-sm text-kb-fg placeholder:text-kb-fg-muted focus:border-kb-primary focus:ring-kb-primary"
+            className="kb-input min-h-[120px] resize-y leading-6"
           />
 
-          <div className="flex flex-wrap items-center gap-3">
-            <Button type="submit" disabled={sending || !prompt.trim()}>
-              {sending ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                  Sending to Gnani…
-                </>
-              ) : (
-                <>
-                  <Send className="h-4 w-4" aria-hidden="true" />
-                  Send Test Request
-                </>
-              )}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Button
+              type="submit"
+              size="md"
+              loading={sending}
+              loadingText="Sending to Gnani…"
+              disabled={!prompt.trim()}
+            >
+              <Send className="h-4 w-4" aria-hidden="true" />
+              Send Test Request
             </Button>
             <Button
               type="button"
               variant="secondary"
+              size="md"
               disabled={!current && !sending}
               onClick={handleClear}
             >
@@ -246,15 +244,15 @@ export function AiLabClient() {
         </form>
       </section>
 
-      {/* Active Result */}
+      {/* Active result */}
       {current ? (
-        <section className="space-y-4 rounded-xl border border-kb-border bg-kb-surface p-4 sm:p-6">
+        <section className="kb-card space-y-4 p-4 sm:p-6">
           <div
             role="status"
             className={
               current.ok
-                ? 'flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200'
-                : 'flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-900 dark:border-red-800 dark:bg-red-950/60 dark:text-red-200'
+                ? 'flex flex-wrap items-center justify-between gap-2 rounded-lg border border-kb-success-border bg-kb-success-bg px-3.5 py-2.5 text-sm text-kb-success'
+                : 'flex flex-wrap items-center justify-between gap-2 rounded-lg border border-kb-danger-border bg-kb-danger-bg px-3.5 py-2.5 text-sm text-kb-danger'
             }
           >
             <span className="inline-flex items-center gap-2 font-semibold">
@@ -270,7 +268,7 @@ export function AiLabClient() {
                 </>
               )}
             </span>
-            <span className="text-xs opacity-80 tabular-nums">
+            <span className="text-xs tabular-nums opacity-80">
               {diag?.httpStatus ? `HTTP ${diag.httpStatus} · ` : ''}
               {current.timestamp}
             </span>
@@ -289,12 +287,9 @@ export function AiLabClient() {
               </div>
             </div>
           ) : (
-            <div className="rounded-lg border border-kb-border bg-kb-elevated p-4 text-sm text-kb-fg-secondary">
-              {current.errorMessage}
-            </div>
+            <Alert variant="danger">{current.errorMessage}</Alert>
           )}
 
-          {/* Diagnostics Grid */}
           {diag ? (
             <div className="space-y-2 pt-2">
               <h2 className="text-xs font-semibold uppercase tracking-wider text-kb-fg-muted">
@@ -311,7 +306,7 @@ export function AiLabClient() {
                   <dt className="text-xs text-kb-fg-muted">Account Used</dt>
                   <dd className="mt-1 text-sm font-semibold text-kb-fg">
                     {diag.accountLabel}{' '}
-                    <span className="font-normal text-xs text-kb-fg-muted">
+                    <span className="text-xs font-normal text-kb-fg-muted">
                       (fallback: {diag.fallbackConfigured ? 'configured' : 'not configured'})
                     </span>
                   </dd>
@@ -320,7 +315,7 @@ export function AiLabClient() {
                   <dt className="text-xs text-kb-fg-muted">Latency / Attempts</dt>
                   <dd className="mt-1 text-sm font-semibold tabular-nums text-kb-fg">
                     {diag.latencyMs} ms{' '}
-                    <span className="font-normal text-xs text-kb-fg-muted">
+                    <span className="text-xs font-normal text-kb-fg-muted">
                       ({diag.attempts} {diag.attempts === 1 ? 'attempt' : 'attempts'})
                     </span>
                   </dd>
@@ -351,12 +346,10 @@ export function AiLabClient() {
         </section>
       ) : null}
 
-      {/* Session History */}
+      {/* Session history */}
       {history.length > 1 ? (
-        <section className="rounded-xl border border-kb-border bg-kb-surface p-4 sm:p-6">
-          <h2 className="mb-3 font-heading text-xl tracking-wide text-kb-fg">
-            Session Test History ({history.length})
-          </h2>
+        <section className="kb-card p-4 sm:p-6">
+          <h2 className="mb-3 kb-section-title">Session Test History ({history.length})</h2>
           <ul className="space-y-2">
             {history.map(item => (
               <li
@@ -366,7 +359,7 @@ export function AiLabClient() {
                 <button
                   type="button"
                   onClick={() => setCurrent(item)}
-                  className="min-w-0 flex-1 truncate text-left font-medium text-kb-fg hover:text-kb-primary"
+                  className="min-w-0 flex-1 cursor-pointer truncate rounded text-left font-medium text-kb-fg hover:text-kb-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kb-ring"
                 >
                   {item.ok ? 'PASS' : `FAIL (${item.errorCode})`} · {item.prompt}
                 </button>

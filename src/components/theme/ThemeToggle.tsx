@@ -1,56 +1,29 @@
 'use client';
 
-import { Monitor, Moon, Sun } from 'lucide-react';
-import { useTheme, type ThemePreference } from './ThemeProvider';
-import { cn } from '@/lib/utils/cn';
+import { Moon, Sun } from 'lucide-react';
+import { useTheme } from './ThemeProvider';
 
-const OPTIONS: ReadonlyArray<{
-  value: ThemePreference;
-  label: string;
-  Icon: typeof Sun;
-}> = [
-  { value: 'light', label: 'Light theme', Icon: Sun },
-  { value: 'dark', label: 'Dark theme', Icon: Moon },
-  { value: 'system', label: 'System theme', Icon: Monitor },
-];
-
-/**
- * Compact, accessible Light / Dark / System theme switcher.
- * Fits cleanly in both desktop and mobile headers.
- */
 export function ThemeToggle({ className }: { className?: string }) {
-  const { theme, setTheme } = useTheme();
+  const { resolvedTheme, setTheme } = useTheme();
+  const dark = resolvedTheme === 'dark';
 
   return (
-    <div
-      role="group"
-      aria-label="Theme preference"
-      className={cn(
-        'inline-flex shrink-0 items-center rounded-lg border border-kb-border-strong bg-kb-elevated p-0.5',
-        className
-      )}
+    <button
+      type="button"
+      role="switch"
+      aria-checked={dark}
+      aria-label={`Dark theme ${dark ? 'on' : 'off'}. Switch to ${dark ? 'light' : 'dark'} theme`}
+      title={`Switch to ${dark ? 'light' : 'dark'} theme`}
+      onClick={() => setTheme(dark ? 'light' : 'dark')}
+      className={`relative inline-flex h-11 w-[76px] shrink-0 items-center rounded-full border border-kb-border-strong bg-kb-elevated p-1 transition-colors duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kb-ring focus-visible:ring-offset-2 focus-visible:ring-offset-kb-bg ${className ?? ''}`}
     >
-      {OPTIONS.map(({ value, label, Icon }) => {
-        const active = theme === value;
-        return (
-          <button
-            key={value}
-            type="button"
-            onClick={() => setTheme(value)}
-            aria-label={label}
-            aria-pressed={active}
-            title={label}
-            className={cn(
-              'inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md transition-colors duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kb-primary',
-              active
-                ? 'bg-kb-surface text-kb-primary shadow-sm'
-                : 'text-kb-fg-muted hover:text-kb-fg'
-            )}
-          >
-            <Icon className="h-4 w-4" aria-hidden="true" />
-          </button>
-        );
-      })}
-    </div>
+      <Sun className="absolute left-[9px] h-4 w-4 text-kb-fg-muted" aria-hidden="true" />
+      <Moon className="absolute right-[9px] h-4 w-4 text-kb-fg-muted" aria-hidden="true" />
+      <span
+        className={`relative z-10 flex h-8 w-8 items-center justify-center rounded-full bg-kb-surface text-kb-primary shadow-md transition-transform duration-300 ease-out ${dark ? 'translate-x-8' : 'translate-x-0'}`}
+      >
+        {dark ? <Moon className="h-4 w-4" aria-hidden="true" /> : <Sun className="h-4 w-4" aria-hidden="true" />}
+      </span>
+    </button>
   );
 }

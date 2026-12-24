@@ -230,9 +230,163 @@ export const aiUsageRecords = pgTable(
   })
 );
 
+export const aiMatchAnalyses = pgTable(
+  'ai_match_analyses',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    matchId: uuid('match_id')
+      .notNull()
+      .references(() => matches.id, { onDelete: 'restrict' }),
+    cycleId: uuid('cycle_id').notNull(),
+    inningsId: uuid('innings_id').references(() => innings.id, { onDelete: 'restrict' }),
+    analysisType: varchar('analysis_type', { length: 40 }).notNull(),
+    snapshotSequence: integer('snapshot_sequence').notNull(),
+    stateHash: varchar('state_hash', { length: 64 }).notNull(),
+    triggerType: varchar('trigger_type', { length: 40 }).notNull().default('on_demand'),
+    title: varchar('title', { length: 120 }).notNull(),
+    summary: text('summary').notNull(),
+    insightsJson: jsonb('insights_json').$type<Array<Record<string, unknown>>>().notNull().default([]),
+    metadataJson: jsonb('metadata_json').$type<Record<string, unknown>>().notNull().default({}),
+    importance: varchar('importance', { length: 16 }).notNull().default('normal'),
+    provider: varchar('provider', { length: 80 }).notNull(),
+    model: varchar('model', { length: 120 }).notNull(),
+    promptVersion: varchar('prompt_version', { length: 60 }).notNull().default('analyst.v1'),
+    accountLabel: varchar('account_label', { length: 24 }).notNull().default('primary'),
+    latencyMs: integer('latency_ms'),
+    inputTokens: integer('input_tokens'),
+    outputTokens: integer('output_tokens'),
+    status: aiGenerationStatusEnum('status').notNull().default('completed'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  t => ({
+    stateDedupeUnique: unique('ai_match_analyses_state_unique').on(
+      t.matchId,
+      t.cycleId,
+      t.analysisType,
+      t.stateHash
+    ),
+    cycleMatchFk: foreignKey({
+      name: 'ai_match_analyses_cycle_match_fk',
+      columns: [t.cycleId, t.matchId],
+      foreignColumns: [matchCycles.id, matchCycles.matchId],
+    }).onDelete('restrict'),
+    matchTypeCreatedIdx: index('ai_match_analyses_match_type_created_idx').on(
+      t.matchId,
+      t.analysisType,
+      t.createdAt
+    ),
+    matchSeqIdx: index('ai_match_analyses_match_seq_idx').on(t.matchId, t.snapshotSequence),
+    seqNonNeg: check('ai_match_analyses_seq_non_neg', sql`${t.snapshotSequence} >= 0`),
+    importanceValid: check(
+      'ai_match_analyses_importance_valid',
+      sql`${t.importance} IN ('low', 'normal', 'high')`
+    ),
+  })
+);
+
+/**
+ * Multi-turn Ask the Match conversations strictly scoped to (user_id, match_id).
+ */
+export const aiAskConversations = pgTable(
+  'ai_ask_conversations',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    matchId: uuid('match_id')
+      .notNull()
+      .references(() => matches.id, { onDelete: 'restrict' }),
+    cycleId: uuid('cycle_id').notNull(),
+    title: varchar('title', { length: 120 }).notNull().default('Match Q&A'),
+    preferredLanguage: varchar('preferred_language', { length: 32 }).default('auto'),
+    lastEntityContext: jsonb('last_entity_context')
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default({}),
+    messageCount: integer('message_count').notNull().default(0),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  t => ({
+    cycleMatchFk: foreignKey({
+      name: 'ai_ask_conversations_cycle_match_fk',
+      columns: [t.cycleId, t.matchId],
+      foreignColumns: [matchCycles.id, matchCycles.matchId],
+    }).onDelete('restrict'),
+    userMatchUpdatedIdx: index('ai_ask_conversations_user_match_updated_idx').on(
+      t.userId,
+      t.matchId,
+      t.updatedAt
+    ),
+    msgCountNonNeg: check('ai_ask_conversations_msg_count_non_neg', sql`${t.messageCount} >= 0`),
+  })
+);
+
+/**
+ * Individual turns inside an Ask the Match conversation (user + assistant).
+ */
+export const aiAskMessages = pgTable(
+  'ai_ask_messages',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    conversationId: uuid('conversation_id')
+      .notNull()
+      .references(() => aiAskConversations.id, { onDelete: 'restrict' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    matchId: uuid('match_id')
+      .notNull()
+      .references(() => matches.id, { onDelete: 'restrict' }),
+    role: varchar('role', { length: 16 }).notNull(),
+    originalText: text('original_text').notNull(),
+    normalizedText: text('normalized_text'),
+    detectedLanguage: varchar('detected_language', { length: 24 }),
+    detectedScript: varchar('detected_script', { length: 16 }),
+    responseStyle: varchar('response_style', { length: 32 }),
+    intent: varchar('intent', { length: 48 }),
+    confidence: numeric('confidence', { precision: 4, scale: 3 }),
+    entitiesJson: jsonb('entities_json').$type<Record<string, unknown>>().notNull().default({}),
+    snapshotSequence: integer('snapshot_sequence'),
+    groundingJson: jsonb('grounding_json').$type<Record<string, unknown>>().notNull().default({}),
+    provider: varchar('provider', { length: 80 }),
+    model: varchar('model', { length: 120 }),
+    latencyMs: integer('latency_ms'),
+    inputTokens: integer('input_tokens'),
+    outputTokens: integer('output_tokens'),
+    status: aiGenerationStatusEnum('status').notNull().default('completed'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  t => ({
+    conversationCreatedIdx: index('ai_ask_messages_conv_created_idx').on(
+      t.conversationId,
+      t.createdAt
+    ),
+    userMatchCreatedIdx: index('ai_ask_messages_user_match_created_idx').on(
+      t.userId,
+      t.matchId,
+      t.createdAt
+    ),
+    roleValid: check('ai_ask_messages_role_valid', sql`${t.role} IN ('user', 'assistant')`),
+    textLengthValid: check(
+      'ai_ask_messages_text_length',
+      sql`char_length(trim(${t.originalText})) BETWEEN 1 AND 2000`
+    ),
+    seqNonNeg: check(
+      'ai_ask_messages_seq_non_neg',
+      sql`${t.snapshotSequence} IS NULL OR ${t.snapshotSequence} >= 0`
+    ),
+  })
+);
+
 export type ChatMessage = typeof chatMessages.$inferSelect;
 export type ChatModerationRecord = typeof chatModerationRecords.$inferSelect;
 export type AiCommentary = typeof aiCommentary.$inferSelect;
 export type CommentaryBatchCursor = typeof commentaryBatchCursors.$inferSelect;
 export type AiAskRequest = typeof aiAskRequests.$inferSelect;
 export type AiUsageRecord = typeof aiUsageRecords.$inferSelect;
+export type AiMatchAnalysis = typeof aiMatchAnalyses.$inferSelect;
+export type AiAskConversation = typeof aiAskConversations.$inferSelect;
+export type AiAskMessage = typeof aiAskMessages.$inferSelect;

@@ -1,7 +1,12 @@
 import Link from 'next/link';
 import { ArrowRight, Calendar } from 'lucide-react';
 import type { MatchSummary } from '@/types/api';
-import { FormatBadge, MatchStatusBadge, isLiveStatus } from '@/components/ui/Badge';
+import {
+  FormatBadge,
+  MatchStatusBadge,
+  isCompletedStatus,
+  isLiveStatus,
+} from '@/components/ui/Badge';
 import { cn } from '@/lib/utils/cn';
 
 function formatScheduledTime(iso: string | null): string | null {
@@ -18,6 +23,7 @@ function formatScheduledTime(iso: string | null): string | null {
 
 export function MatchCard({ match }: { match: MatchSummary }) {
   const live = isLiveStatus(match.status);
+  const completed = isCompletedStatus(match.status);
   const teamA = match.teams[0];
   const teamB = match.teams[1];
   const scheduled = formatScheduledTime(match.scheduledStartAt);
@@ -32,16 +38,16 @@ export function MatchCard({ match }: { match: MatchSummary }) {
 
   const oversForTeam = (teamId: string | undefined) => {
     if (!teamId || !match.score || match.battingTeamId !== teamId) return null;
-    return `(${match.score.overs} ov)`;
+    return `${match.score.overs} ov`;
   };
 
   return (
     <Link
-      href={`/matches/${encodeURIComponent(match.id)}`}
+      href={`/matches/${encodeURIComponent(match.id)}${completed ? '?tab=scorecard' : ''}`}
       className={cn(
-        'group flex min-w-0 cursor-pointer flex-col justify-between rounded-xl border bg-kb-surface p-4 transition-all duration-200 hover:shadow-md sm:p-5',
+        'group flex min-w-0 cursor-pointer touch-manipulation flex-col justify-between overflow-hidden rounded-xl border bg-kb-surface p-3.5 shadow-sm transition-[border-color,box-shadow] duration-150 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kb-ring focus-visible:ring-offset-2 focus-visible:ring-offset-kb-bg sm:p-4',
         live
-          ? 'border-kb-border-accent hover:border-red-400 dark:hover:border-red-600'
+          ? 'border-kb-live-border border-l-4 border-l-kb-live hover:border-kb-primary'
           : 'border-kb-border hover:border-kb-border-strong'
       )}
     >
@@ -51,24 +57,32 @@ export function MatchCard({ match }: { match: MatchSummary }) {
           <FormatBadge format={match.format} />
         </div>
 
-        <h3 className="line-clamp-1 text-sm font-semibold text-kb-fg-muted">{match.matchName}</h3>
+        <h3 className="line-clamp-2 text-sm font-semibold leading-5 text-kb-fg-muted">
+          {match.matchName}
+        </h3>
 
         <div className="mt-3 space-y-2.5">
           {[teamA, teamB].map((team, idx) =>
             team ? (
-              <div key={team.id ?? idx} className="flex items-baseline justify-between gap-3">
-                <div className="flex min-w-0 items-center gap-2">
-                  <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-kb-border bg-kb-elevated font-mono text-[11px] font-bold text-kb-fg">
+              <div key={team.id ?? idx} className="flex items-center justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-kb-border bg-kb-elevated font-mono text-[11px] font-bold text-kb-fg">
                     {team.shortName.slice(0, 3).toUpperCase()}
                   </span>
-                  <span className="truncate font-semibold text-kb-fg">{team.name}</span>
+                  <span className="truncate text-sm font-semibold text-kb-fg sm:text-base">
+                    {team.name}
+                  </span>
                 </div>
                 <div className="shrink-0 text-right tabular-nums">
                   {scoreLineForTeam(team.id) ? (
-                    <>
-                      <span className="font-bold text-kb-fg">{scoreLineForTeam(team.id)}</span>{' '}
-                      <span className="text-xs text-kb-fg-muted">{oversForTeam(team.id)}</span>
-                    </>
+                    <div className="flex flex-col items-end leading-none">
+                      <span className="text-lg font-bold text-kb-fg sm:text-xl">
+                        {scoreLineForTeam(team.id)}
+                      </span>
+                      <span className="mt-1 text-[11px] text-kb-fg-muted">
+                        {oversForTeam(team.id)}
+                      </span>
+                    </div>
                   ) : (
                     <span className="text-xs text-kb-fg-muted">—</span>
                   )}
@@ -83,7 +97,7 @@ export function MatchCard({ match }: { match: MatchSummary }) {
         </div>
       </div>
 
-      <div className="mt-5 flex items-center justify-between gap-2 border-t border-kb-border pt-3 text-xs text-kb-fg-muted">
+      <div className="mt-4 flex items-center justify-between gap-2 border-t border-kb-border pt-3 text-xs text-kb-fg-muted">
         <div className="flex min-w-0 items-center gap-1.5 truncate">
           {match.score && live ? (
             <span className="truncate font-medium tabular-nums text-kb-fg-secondary">
@@ -99,9 +113,12 @@ export function MatchCard({ match }: { match: MatchSummary }) {
             <span>Seq #{match.lastSeq}</span>
           )}
         </div>
-        <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-kb-primary transition-transform duration-150 group-hover:translate-x-0.5">
-          Open
-          <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+        <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-kb-primary">
+          {completed ? 'View scorecard' : 'Open match'}
+          <ArrowRight
+            className="h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-0.5"
+            aria-hidden="true"
+          />
         </span>
       </div>
     </Link>

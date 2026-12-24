@@ -3,31 +3,69 @@
 @tailwind utilities;
 
 :root {
-  /* Typography (design-system/krikbuzz-live/MASTER.md) */
+  /* Typography: Inter for UI, with Noto Sans Devanagari for Hindi. */
   --font-bebas: 'Bebas Neue', Impact, 'Arial Narrow', sans-serif;
-  --font-source-sans: 'Source Sans 3', system-ui, -apple-system, sans-serif;
+  --font-ui: Inter, 'Noto Sans Devanagari', 'Nirmala UI', Mangal, system-ui, sans-serif;
 
   /* Light Theme — Clean Broadcast Surfaces */
   color-scheme: light;
   --color-primary: #dc2626;
   --color-primary-hover: #b91c1c;
   --color-on-primary: #ffffff;
-  --color-secondary: #ef4444;
+  --color-secondary: #0f172a;
+  --color-brand-accent: #b45309;
   --color-background: #f8fafc;
   --color-surface: #ffffff;
   --color-surface-elevated: #f1f5f9;
+  --color-surface-hover: #f1f5f9;
   --color-surface-warm: #fef2f2;
   --color-hero-from: #ffffff;
   --color-hero-to: #fef2f2;
   --color-text: #0f172a;
   --color-text-secondary: #334155;
-  --color-text-muted: #64748b;
+  --color-text-muted: #475569;
   --color-border: #e2e8f0;
-  --color-border-strong: #cbd5e1;
+  --color-border-strong: #64748b;
   --color-border-accent: #fecaca;
   --color-input-bg: #ffffff;
   --color-ring: #dc2626;
-  --color-header-bg: rgba(255, 255, 255, 0.94);
+  --color-header-bg: rgba(255, 255, 255, 0.96);
+
+  /* Semantic status tokens (Light) */
+  --color-success: #15803d;
+  --color-success-bg: #f0fdf4;
+  --color-success-border: #bbf7d0;
+  --color-warning: #b45309;
+  --color-warning-bg: #fffbeb;
+  --color-warning-border: #fde68a;
+  --color-danger: #b91c1c;
+  --color-danger-bg: #fef2f2;
+  --color-danger-border: #fecaca;
+  --color-info: #0369a1;
+  --color-info-bg: #f0f9ff;
+  --color-info-border: #bae6fd;
+  --color-live: #dc2626;
+  --color-live-ink: #b91c1c;
+  --color-live-bg: #fef2f2;
+  --color-live-border: #fecaca;
+
+  /* Broadcast scoreboard (intentionally dark in both themes) */
+  --color-score-bg: #0f172a;
+  --color-score-bg-2: #1e293b;
+  --color-score-fg: #f8fafc;
+  --color-score-muted: #cbd5e1;
+  --color-score-border: rgba(255, 255, 255, 0.14);
+  --color-score-accent: #f87171;
+
+  /* Layout & motion */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-2xl: 20px;
+  --duration-fast: 140ms;
+  --duration-base: 180ms;
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
 
   /* Compatibility aliases */
   --color-foreground: var(--color-text);
@@ -49,10 +87,12 @@ html.dark,
   --color-primary: #dc2626;
   --color-primary-hover: #ef4444;
   --color-on-primary: #ffffff;
-  --color-secondary: #f87171;
+  --color-secondary: #cbd5e1;
+  --color-brand-accent: #fcd34d;
   --color-background: #0b1120;
   --color-surface: #111827;
   --color-surface-elevated: #1e293b;
+  --color-surface-hover: #1e293b;
   --color-surface-warm: #1f1419;
   --color-hero-from: #111827;
   --color-hero-to: #1b1624;
@@ -60,11 +100,36 @@ html.dark,
   --color-text-secondary: #cbd5e1;
   --color-text-muted: #94a3b8;
   --color-border: #1e293b;
-  --color-border-strong: #334155;
+  --color-border-strong: #64748b;
   --color-border-accent: #7f1d1d;
   --color-input-bg: #0f172a;
   --color-ring: #f87171;
-  --color-header-bg: rgba(11, 17, 32, 0.92);
+  --color-header-bg: rgba(11, 17, 32, 0.94);
+
+  /* Semantic status tokens (Dark) */
+  --color-success: #4ade80;
+  --color-success-bg: #052e16;
+  --color-success-border: #166534;
+  --color-warning: #fcd34d;
+  --color-warning-bg: #451a03;
+  --color-warning-border: #92400e;
+  --color-danger: #fca5a5;
+  --color-danger-bg: #450a0a;
+  --color-danger-border: #991b1b;
+  --color-info: #7dd3fc;
+  --color-info-bg: #082f49;
+  --color-info-border: #075985;
+  --color-live: #b91c1c;
+  --color-live-ink: #fca5a5;
+  --color-live-bg: #450a0a;
+  --color-live-border: #991b1b;
+
+  --color-score-bg: #0b1220;
+  --color-score-bg-2: #141d2f;
+  --color-score-fg: #f8fafc;
+  --color-score-muted: #cbd5e1;
+  --color-score-border: rgba(255, 255, 255, 0.1);
+  --color-score-accent: #f87171;
 
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
   --shadow-md: 0 6px 16px rgba(0, 0, 0, 0.4);
@@ -84,12 +149,59 @@ html.dark,
     color: var(--color-text);
     font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
     overflow-x: hidden;
-    transition: background-color 180ms ease, color 180ms ease;
+    transition: background-color var(--duration-base) ease, color var(--duration-base) ease;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-ui);
+    font-feature-settings: normal;
   }
 
   :focus-visible {
     outline: 2px solid var(--color-ring);
     outline-offset: 2px;
+  }
+
+  ::selection {
+    background-color: var(--color-primary);
+    color: #ffffff;
+  }
+}
+
+@layer components {
+  /* Shared form control */
+  .kb-input {
+    @apply min-h-[44px] w-full rounded-lg border border-kb-border-strong bg-kb-input px-3 py-2 text-base text-kb-fg shadow-sm transition-colors duration-150 placeholder:text-kb-fg-muted focus:border-kb-primary focus:outline-none focus:ring-2 focus:ring-kb-ring disabled:cursor-not-allowed disabled:opacity-60 sm:text-sm;
+  }
+
+  .kb-label {
+    @apply block text-sm font-medium text-kb-fg-secondary;
+  }
+
+  /* Shared card surface */
+  .kb-card {
+    @apply rounded-xl border border-kb-border bg-kb-surface shadow-sm;
+  }
+
+  /* Section heading */
+  .kb-section-title {
+    @apply font-heading text-xl font-semibold tracking-tight text-kb-fg sm:text-2xl;
+  }
+
+  /* Subtle entrance for live-arriving content (composited opacity + transform) */
+  .kb-rise {
+    animation: kb-rise var(--duration-base) var(--ease-out) both;
+  }
+
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .pt-safe {
+    padding-top: env(safe-area-inset-top);
   }
 }
 
@@ -97,8 +209,36 @@ html.dark,
   background: linear-gradient(135deg, var(--color-hero-from) 0%, var(--color-hero-to) 100%);
 }
 
+/* Broadcast scoreboard surface: stable, high contrast, works in both themes */
+.kb-scoreboard {
+  background: linear-gradient(180deg, var(--color-score-bg) 0%, var(--color-score-bg-2) 100%);
+  color: var(--color-score-fg);
+  border: 1px solid var(--color-score-border);
+}
+
+.kb-scoreboard-muted {
+  color: var(--color-score-muted);
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+.kb-score {
+  font-family: var(--font-ui);
+  font-variant-numeric: tabular-nums lining-nums;
+  font-feature-settings: 'tnum' 1, 'lnum' 1;
+}
+
+@keyframes kb-rise {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

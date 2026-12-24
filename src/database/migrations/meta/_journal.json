@@ -43,6 +43,13 @@
       "when": 1798075185384,
       "tag": "0005_ai_commentary_lifecycle_cursor",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798100000000,
+      "tag": "0006_ai_analyst_and_ask_match",
+      "breakpoints": true
     }
   ]
 }

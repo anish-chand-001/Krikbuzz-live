@@ -111,6 +111,16 @@ Build a reliable, concurrency-safe, non-destructive PostgreSQL (Supabase) + Driz
 - [x] Confirmed the production CSP still allows `wss:` without a local `ws://` source; localhost `ws://` remains in the development CSP branch.
 - [x] Local browser E2E passed at mobile and desktop viewport widths; no production browser acceptance was run.
 
+### Phase 15: AI Cricket Analyst & Multilingual Ask the Match (Implemented & locally verified; build/E2E blocked by unrelated concurrent edit)
+- [x] Phase 0 audit written to `docs/ai/AI_ANALYST_AND_ASK_MATCH_AUDIT.md`.
+- [x] Built shared Cricket Intelligence Service (`src/ai/shared/intelligence/`), language/script detector & normalizer (`src/ai/shared/language/`), and prompt-guard/usage tracker (`src/ai/shared/reliability/`).
+- [x] Added additive migration `0006_ai_analyst_and_ask_match.sql` (`ai_match_analyses`, `ai_ask_conversations`, `ai_ask_messages` with RLS & privilege revokes) and applied to local `krikbuzz_live_dev`.
+- [x] Implemented AI Cricket Analyst agent + `GET/POST /api/matches/[id]/analysis` + `AiAnalystPanel.tsx`.
+- [x] Implemented Multilingual Ask the Match agent (EN / Devanagari / Romanized Hindi / Hinglish / noisy inputs / follow-up pronouns) + `POST /api/matches/[id]/ask` & conversation endpoints + `AskMatchPanel.tsx`.
+- [x] Verified full Vitest suite (`34/34` files, `343/343` tests, `0` Vitest type errors), local PostgreSQL integration + cross-user isolation, and controlled real Gnani Evon (`evon-v3.5`) verification (`analyst_live`, `ask_en`, `ask_deva` passed; `evon-v3.5` Devanagari preference on Romanized/mixed caught by script guardrail).
+- [ ] Run `pnpm type-check`, `pnpm build`, and Playwright browser E2E once the unrelated concurrent edit at `src/components/match/MatchCentreClient.tsx:137` is resolved.
+- [x] Wrote final report `docs/ai/AI_ANALYST_AND_ASK_MATCH_IMPLEMENTATION.md`.
+
 ## Risks and Mitigations
 | Risk | Impact | Mitigation |
 |---|---|---|

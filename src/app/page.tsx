@@ -1,5 +1,5 @@
-import { MatchCentreClient } from '@/components/match/MatchCentreClient';
+import { HomeClient } from '@/components/match/HomeClient';
 
 export default function HomePage() {
-  return <MatchCentreClient />;
+  return <HomeClient />;
 }

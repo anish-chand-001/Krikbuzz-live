@@ -254,3 +254,17 @@ Current gate: **Phases 0–5 locally implemented & verified (`14` files / `219` 
 - [x] Verified full suite (`30/30` files, `289/289` tests), `pnpm type-check`, and successful `pnpm build`.
 - [x] Confirmed production CSP permits `wss:` only and local `ws://` sources remain development-only.
 - [x] Local Match Centre browser E2E passed at 375px and 1366px; no production browser test was run.
+
+## Phase 15: AI Cricket Analyst & Multilingual Ask the Match
+- [x] Audit report written (`docs/ai/AI_ANALYST_AND_ASK_MATCH_AUDIT.md`)
+- [x] Shared Cricket Intelligence Service + pure analytics + fuzzy/Devanagari entity resolver (`src/ai/shared/intelligence/*`)
+- [x] Language/script detection, Romanized Hindi/Hinglish normalization, prompt-injection guard, usage tracker (`src/ai/shared/language/*`, `src/ai/shared/reliability/*`)
+- [x] Additive Drizzle schema & migration `0006_ai_analyst_and_ask_match.sql` with RLS + revokes (applied to local `krikbuzz_live_dev` only)
+- [x] AI Cricket Analyst agent + API (`GET/POST /api/matches/[id]/analysis`) + `AiAnalystPanel.tsx`
+- [x] Multilingual Ask the Match agent + APIs (`POST /ask`, `GET /ask/conversations`, `GET /ask/conversations/[conversationId]`) + `AskMatchPanel.tsx`
+- [x] Rate limits (`ai_analyst`, `ai_ask`) added in `src/lib/rate-limiter.ts`
+- [x] Unit & multilingual acceptance tests passing (`34/34` files, `343/343` tests, `0` Vitest type errors)
+- [x] Local PostgreSQL integration test passed (migration `0006`, RLS, Analyst dedupe, 6 Ask turns, strict cross-user `404` isolation)
+- [x] Controlled real Gnani Evon (`evon-v3.5`) smoke test executed (`analyst_live`, `ask_en`, `ask_deva` passed; `ask_roman`/`ask_mixed` factually accurate with Devanagari output caught by script guardrail)
+- [x] Final report written (`docs/ai/AI_ANALYST_AND_ASK_MATCH_IMPLEMENTATION.md`)
+- [ ] Re-run `pnpm type-check`, `pnpm build`, and Playwright browser E2E after unrelated concurrent edit in `src/components/match/MatchCentreClient.tsx:137` is fixed

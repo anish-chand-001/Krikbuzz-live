@@ -1,0 +1,458 @@
+/**
+ * Shared authoritative Cricket Intelligence Service.
+ * Consumed by BOTH AI Cricket Analyst and Multilingual AI Ask the Match.
+ * Strictly read-only — never mutates match state, deliveries, or scores.
+ */
+
+import { and, asc, desc, eq, inArray, ne } from 'drizzle-orm';
+import { db, type DbClient } from '@/database';
+import {
+  aiCommentary,
+  deliveries,
+  deliveryWickets,
+  innings,
+  matchCycles,
+  matchResults,
+  matchSquads,
+  matchTeams,
+  matchTosses,
+  matches,
+  players,
+  teams,
+  venues,
+} from '@/database/schema';
+import { resolveMatchByIdOrPublicId } from '@/server/services/match-management-service';
+import {
+  buildInningsIntelligence,
+  computeStateHash,
+  computeTeamComparison,
+  computeTopScorers,
+  computeTopWicketTakers,
+} from './analytics';
+import type {
+  HistoricalMatchSummary,
+  IntelligenceDeliveryFact,
+  IntelligencePlayer,
+  IntelligenceTeam,
+  MatchIntelligenceSnapshot,
+} from './types';
+
+export class CricketIntelligenceError extends Error {
+  constructor(
+    public readonly code: 'MATCH_NOT_FOUND' | 'INVALID_MATCH_ID',
+    public readonly status: 400 | 404,
+    message: string
+  ) {
+    super(message);
+    this.name = 'CricketIntelligenceError';
+  }
+}
+
+export interface LoadIntelligenceOptions {
+  includeCommentary?: boolean;
+  commentaryLimit?: number;
+}
+
+/**
+ * Load a single consistent, authoritative match intelligence snapshot from PostgreSQL.
+ * Uses batched queries to eliminate N+1 reads.
+ */
+export async function getMatchIntelligenceSnapshot(
+  matchIdentifier: string,
+  client: DbClient = db,
+  options: LoadIntelligenceOptions = {}
+): Promise<MatchIntelligenceSnapshot> {
+  const cleanId = matchIdentifier.trim();
+  if (!cleanId) {
+    throw new CricketIntelligenceError('INVALID_MATCH_ID', 400, 'Match identifier is required.');
+  }
+
+  const m = await resolveMatchByIdOrPublicId(client, cleanId);
+  if (!m) {
+    throw new CricketIntelligenceError('MATCH_NOT_FOUND', 404, `Match "${cleanId}" was not found.`);
+  }
+
+  const [teamRows, venueRows, cycleRows, squadRows, inningsRows, tossRows, resultRows, commentaryRows] =
+    await Promise.all([
+      client
+        .select({
+          teamPosition: matchTeams.teamPosition,
+          id: teams.id,
+          name: teams.name,
+          shortName: teams.shortName,
+        })
+        .from(matchTeams)
+        .innerJoin(teams, eq(teams.id, matchTeams.teamId))
+        .where(eq(matchTeams.matchId, m.id))
+        .orderBy(asc(matchTeams.teamPosition)),
+      m.venueId
+        ? client
+            .select({
+              name: venues.name,
+              city: venues.city,
+              country: venues.country,
+              pitchType: venues.pitchType,
+            })
+            .from(venues)
+            .where(eq(venues.id, m.venueId))
+            .limit(1)
+        : Promise.resolve([]),
+      m.currentCycleId
+        ? client
+            .select({ cycleNumber: matchCycles.cycleNumber })
+            .from(matchCycles)
+            .where(eq(matchCycles.id, m.currentCycleId))
+            .limit(1)
+        : Promise.resolve([]),
+      client
+        .select({
+          id: players.id,
+          fullName: players.fullName,
+          teamId: matchSquads.teamId,
+          playingRole: players.playingRole,
+          battingOrder: matchSquads.battingOrder,
+          isCaptain: matchSquads.isCaptain,
+          isWicketkeeper: matchSquads.isWicketkeeper,
+        })
+        .from(matchSquads)
+        .innerJoin(players, eq(players.id, matchSquads.playerId))
+        .where(eq(matchSquads.matchId, m.id)),
+      m.currentCycleId
+        ? client
+            .select()
+            .from(innings)
+            .where(and(eq(innings.matchId, m.id), eq(innings.cycleId, m.currentCycleId)))
+            .orderBy(asc(innings.inningsNumber))
+        : Promise.resolve([]),
+      m.currentCycleId
+        ? client
+            .select()
+            .from(matchTosses)
+            .where(and(eq(matchTosses.matchId, m.id), eq(matchTosses.cycleId, m.currentCycleId)))
+            .limit(1)
+        : Promise.resolve([]),
+      m.currentCycleId
+        ? client
+            .select()
+            .from(matchResults)
+            .where(and(eq(matchResults.matchId, m.id), eq(matchResults.cycleId, m.currentCycleId)))
+            .limit(1)
+        : Promise.resolve([]),
+      options.includeCommentary === false
+        ? Promise.resolve([])
+        : client
+            .select({
+              headline: aiCommentary.headline,
+              text: aiCommentary.commentaryText,
+              category: aiCommentary.category,
+              createdAt: aiCommentary.createdAt,
+            })
+            .from(aiCommentary)
+            .where(eq(aiCommentary.matchId, m.id))
+            .orderBy(desc(aiCommentary.createdAt))
+            .limit(options.commentaryLimit ?? 3),
+    ]);
+
+  const intelligenceTeams: IntelligenceTeam[] = teamRows.map(t => ({
+    id: t.id,
+    name: t.name,
+    shortName: t.shortName,
+    position: t.teamPosition,
+  }));
+  const teamMap = new Map(intelligenceTeams.map(t => [t.id, t]));
+
+  const inningsIds = inningsRows.map(i => i.id);
+  const allDeliveries = inningsIds.length
+    ? await client
+        .select()
+        .from(deliveries)
+        .where(inArray(deliveries.inningsId, inningsIds))
+        .orderBy(asc(deliveries.deliveryOrder))
+    : [];
+
+  const deliveryIds = allDeliveries.map(d => d.id);
+  const allWickets = deliveryIds.length
+    ? await client
+        .select()
+        .from(deliveryWickets)
+        .where(inArray(deliveryWickets.deliveryId, deliveryIds))
+    : [];
+  const wicketByDelivery = new Map(allWickets.map(w => [w.deliveryId, w]));
+
+  // Resolve all players referenced in squads OR deliveries in one batched query
+  const playerIds = new Set<string>(squadRows.map(s => s.id));
+  for (const d of allDeliveries) {
+    playerIds.add(d.batterId);
+    playerIds.add(d.nonStrikerId);
+    playerIds.add(d.bowlerId);
+  }
+  for (const w of allWickets) {
+    playerIds.add(w.dismissedPlayerId);
+  }
+
+  const playerRows = playerIds.size
+    ? await client
+        .select({
+          id: players.id,
+          fullName: players.fullName,
+          teamId: players.teamId,
+          playingRole: players.playingRole,
+        })
+        .from(players)
+        .where(inArray(players.id, Array.from(playerIds)))
+    : [];
+
+  const playerNameMap = new Map(playerRows.map(p => [p.id, p.fullName]));
+  const playerTeamMap = new Map<string, string | null>(playerRows.map(p => [p.id, p.teamId]));
+  for (const s of squadRows) {
+    playerNameMap.set(s.id, s.fullName);
+    playerTeamMap.set(s.id, s.teamId);
+  }
+
+  // Fallback: if match_squads isn't populated, include team roster players for entity resolution
+  let squads: IntelligencePlayer[] = squadRows.map(s => ({
+    id: s.id,
+    fullName: s.fullName,
+    teamId: s.teamId,
+    playingRole: s.playingRole,
+    battingOrder: s.battingOrder,
+    isCaptain: s.isCaptain,
+    isWicketkeeper: s.isWicketkeeper,
+  }));
+
+  if (squads.length === 0 && intelligenceTeams.length > 0) {
+    const teamIds = intelligenceTeams.map(t => t.id);
+    const rosterRows = await client
+      .select({
+        id: players.id,
+        fullName: players.fullName,
+        teamId: players.teamId,
+        playingRole: players.playingRole,
+      })
+      .from(players)
+      .where(inArray(players.teamId, teamIds));
+    squads = rosterRows.map(p => ({
+      id: p.id,
+      fullName: p.fullName,
+      teamId: p.teamId,
+      playingRole: p.playingRole,
+      battingOrder: null,
+      isCaptain: false,
+      isWicketkeeper: false,
+    }));
+    for (const p of rosterRows) {
+      playerNameMap.set(p.id, p.fullName);
+      playerTeamMap.set(p.id, p.teamId);
+    }
+  }
+
+  // Group deliveries by innings
+  const deliveriesByInnings = new Map<string, IntelligenceDeliveryFact[]>();
+  for (const d of allDeliveries) {
+    const w = wicketByDelivery.get(d.id);
+    const fact: IntelligenceDeliveryFact = {
+      id: d.id,
+      deliveryOrder: d.deliveryOrder,
+      overNumber: d.overNumber,
+      deliveryNumber: d.deliveryNumber,
+      legalBallInOver: d.legalBallInOver,
+      batterId: d.batterId,
+      batterName: playerNameMap.get(d.batterId) ?? 'Unknown',
+      nonStrikerId: d.nonStrikerId,
+      nonStrikerName: playerNameMap.get(d.nonStrikerId) ?? 'Unknown',
+      bowlerId: d.bowlerId,
+      bowlerName: playerNameMap.get(d.bowlerId) ?? 'Unknown',
+      runsBatter: d.runsBatter,
+      wides: d.wides,
+      noBalls: d.noBalls,
+      byes: d.byes,
+      legByes: d.legByes,
+      penaltyRuns: d.penaltyRuns,
+      totalRuns: d.totalRuns,
+      bowlerConcededRuns: d.bowlerConcededRuns,
+      isLegal: d.isLegal,
+      isFreeHit: d.isFreeHit,
+      wicket: w
+        ? {
+            dismissedPlayerId: w.dismissedPlayerId,
+            dismissedPlayerName: playerNameMap.get(w.dismissedPlayerId) ?? 'Unknown',
+            dismissalType: w.dismissalType,
+            fielderId: w.fielderId,
+            bowlerCredited: w.bowlerCredited,
+          }
+        : null,
+    };
+    const arr = deliveriesByInnings.get(d.inningsId) ?? [];
+    arr.push(fact);
+    deliveriesByInnings.set(d.inningsId, arr);
+  }
+
+  const inningsIntelligence = inningsRows.map(inn => {
+    const battingTeam = teamMap.get(inn.battingTeamId) ?? {
+      id: inn.battingTeamId,
+      name: 'Batting Team',
+      shortName: 'BAT',
+      position: 1,
+    };
+    const bowlingTeam = teamMap.get(inn.bowlingTeamId) ?? {
+      id: inn.bowlingTeamId,
+      name: 'Bowling Team',
+      shortName: 'BOW',
+      position: 2,
+    };
+    return buildInningsIntelligence({
+      id: inn.id,
+      inningsNumber: inn.inningsNumber,
+      status: inn.inningsStatus,
+      format: m.matchFormat,
+      battingTeam,
+      bowlingTeam,
+      target: inn.targetRuns,
+      deliveries: deliveriesByInnings.get(inn.id) ?? [],
+      playerTeamMap,
+      playerNameMap,
+    });
+  });
+
+  const currentInnings =
+    inningsIntelligence.find(i => i.status === 'in_progress')
+    ?? inningsIntelligence.at(-1)
+    ?? null;
+
+  const resultRow = resultRows[0] ?? null;
+  const tossRow = tossRows[0] ?? null;
+  const venueRow = venueRows[0] ?? null;
+
+  const teamComparison = computeTeamComparison(
+    intelligenceTeams,
+    inningsIntelligence,
+    resultRow?.resultDescription ?? null
+  );
+
+  const stateHash = computeStateHash({
+    matchUuid: m.id,
+    cycleId: m.currentCycleId,
+    status: m.matchStatus,
+    lastSeq: Number(m.lastEventSequence),
+    innings: inningsIntelligence,
+  });
+
+  return {
+    match: {
+      id: m.publicId,
+      uuid: m.id,
+      name: m.matchName,
+      format: m.matchFormat,
+      source: m.source,
+      status: m.matchStatus,
+      cycleId: m.currentCycleId,
+      cycleNumber: cycleRows[0]?.cycleNumber ?? null,
+      lastSeq: Number(m.lastEventSequence),
+      venue: venueRow,
+      toss: tossRow
+        ? {
+            winnerTeamName: teamMap.get(tossRow.winnerTeamId)?.name ?? 'Unknown Team',
+            decision: tossRow.decision,
+          }
+        : null,
+      result: resultRow
+        ? {
+            resultType: resultRow.resultType,
+            winnerTeamId: resultRow.winnerTeamId,
+            winnerTeamName: resultRow.winnerTeamId ? (teamMap.get(resultRow.winnerTeamId)?.name ?? null) : null,
+            winningMargin: resultRow.winningMargin,
+            resultDescription: resultRow.resultDescription,
+          }
+        : null,
+      startedAt: m.startedAt ? m.startedAt.toISOString() : null,
+      completedAt: m.completedAt ? m.completedAt.toISOString() : null,
+      updatedAt: m.updatedAt.toISOString(),
+    },
+    teams: intelligenceTeams,
+    squads,
+    innings: inningsIntelligence,
+    currentInnings,
+    teamComparison,
+    latestCommentary: commentaryRows.map(c => ({
+      headline: c.headline,
+      text: c.text,
+      category: c.category,
+      createdAt: c.createdAt.toISOString(),
+    })),
+    stateHash,
+    capturedAt: new Date().toISOString(),
+  };
+}
+
+/**
+ * Retrieve the most recent completed match (excluding the given match UUID)
+ * for historical questions like "kal ke match mein kisne sabse zyada run banaye?".
+ */
+export async function getLatestCompletedMatchSummary(
+  excludeMatchUuid?: string,
+  client: DbClient = db
+): Promise<HistoricalMatchSummary | null> {
+  const conditions = [eq(matches.matchStatus, 'completed')];
+  if (excludeMatchUuid) conditions.push(ne(matches.id, excludeMatchUuid));
+
+  const [completed] = await client
+    .select({ publicId: matches.publicId })
+    .from(matches)
+    .where(and(...conditions))
+    .orderBy(desc(matches.completedAt), desc(matches.updatedAt))
+    .limit(1);
+
+  if (!completed) return null;
+
+  const snap = await getMatchIntelligenceSnapshot(completed.publicId, client, {
+    includeCommentary: false,
+  });
+
+  const allBatters = snap.innings.flatMap(inn =>
+    inn.batters.map(b => ({ ...b, teamShortName: inn.battingTeamShortName }))
+  );
+  const allBowlers = snap.innings.flatMap(inn =>
+    inn.bowlers.map(bw => ({ ...bw, teamShortName: inn.bowlingTeamShortName }))
+  );
+
+  const topBat = computeTopScorers(allBatters).map(b => {
+    const found = allBatters.find(x => x.playerId === b.playerId);
+    return {
+      name: b.name,
+      teamShortName: found?.teamShortName ?? '',
+      runs: b.runs,
+      balls: b.balls,
+      fours: b.fours,
+      sixes: b.sixes,
+    };
+  });
+
+  const topBowl = computeTopWicketTakers(allBowlers).map(bw => {
+    const found = allBowlers.find(x => x.playerId === bw.playerId);
+    return {
+      name: bw.name,
+      teamShortName: found?.teamShortName ?? '',
+      wickets: bw.wickets,
+      runsConceded: bw.runsConceded,
+      overs: bw.overs,
+    };
+  });
+
+  return {
+    matchId: snap.match.id,
+    matchName: snap.match.name,
+    format: snap.match.format,
+    status: snap.match.status,
+    completedAt: snap.match.completedAt,
+    resultDescription: snap.match.result?.resultDescription ?? null,
+    teams: snap.teamComparison.teams.map(t => ({
+      name: t.name,
+      shortName: t.shortName,
+      runs: t.runs,
+      wickets: t.wicketsLost,
+      overs: t.overs,
+    })),
+    topScorers: topBat,
+    topBowlers: topBowl,
+  };
+}

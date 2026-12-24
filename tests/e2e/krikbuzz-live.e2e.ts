@@ -9,7 +9,7 @@ import { test, expect } from '@playwright/test';
 test.describe('Krikbuzz Live — Admin + Two-Fan Realtime Acceptance', () => {
   test('dashboard loads real matches and admin logs in cleanly', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByRole('heading', { name: /Live Cricket Scores/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Cricket at a glance' })).toBeVisible();
 
     await page.goto('/login');
     await page.fill('#auth-email', 'admin@demo.krikbuzz.local');
@@ -38,8 +38,12 @@ test.describe('Krikbuzz Live — Admin + Two-Fan Realtime Acceptance', () => {
         await expect(page.getByText('WS Live')).toBeVisible({ timeout: 10_000 });
       }
 
-      // Exchange fan-to-fan chat over real API + outbox + WebSocket
+      // Exchange fan-to-fan chat over real API + outbox + WebSocket on the community page
       const uniqueMsg = `Great shot ${Date.now()}`;
+      await fan1.goto('/chat?matchId=demo');
+      await fan2.goto('/chat?matchId=demo');
+      await expect(fan1.getByRole('tab', { name: /Chat/ })).toBeVisible();
+      await expect(fan2.getByRole('tab', { name: /Chat/ })).toBeVisible();
       await fan1.getByRole('tab', { name: /Chat/i }).click();
       await fan2.getByRole('tab', { name: /Chat/i }).click();
 

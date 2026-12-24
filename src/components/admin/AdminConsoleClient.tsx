@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Play, Pause, Square, RotateCcw, Plus, ShieldAlert, RefreshCw, Sparkles } from 'lucide-react';
 import type { ListMatchesResponse, MatchFormat, MatchSummary } from '@/types/api';
 import { Button, ErrorState } from '@/components/ui/States';
+import { Alert } from '@/components/ui/Alert';
 import { FormatBadge, MatchStatusBadge } from '@/components/ui/Badge';
 
 interface TeamOption {
@@ -13,12 +14,16 @@ interface TeamOption {
   shortName: string;
 }
 
+const LINK_BUTTON_CLASS =
+  'inline-flex min-h-[40px] cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-kb-border-strong bg-kb-surface px-3 text-sm font-semibold text-kb-fg transition-colors hover:bg-kb-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kb-ring focus-visible:ring-offset-2 focus-visible:ring-offset-kb-bg';
+
 export function AdminConsoleClient() {
   const [authState, setAuthState] = useState<'loading' | 'admin' | 'denied'>('loading');
   const [teams, setTeams] = useState<TeamOption[]>([]);
   const [matches, setMatches] = useState<MatchSummary[]>([]);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errMsg, setErrMsg] = useState<string | null>(null);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
 
   const [teamName, setTeamName] = useState('');
   const [teamShort, setTeamShort] = useState('');
@@ -68,78 +73,106 @@ export function AdminConsoleClient() {
     e.preventDefault();
     setErrMsg(null);
     setFeedback(null);
-    const res = await fetch('/api/teams', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
-      body: JSON.stringify({ name: teamName, shortName: teamShort }),
-    });
-    const b = await res.json().catch(() => null);
-    if (!res.ok) return setErrMsg(b?.error?.message || 'Failed to create team');
-    setTeamName('');
-    setTeamShort('');
-    setFeedback(`Created team ${b.name} (${b.shortName}).`);
-    void loadData();
+    setBusyKey('create-team');
+    try {
+      const res = await fetch('/api/teams', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ name: teamName, shortName: teamShort }),
+      });
+      const b = await res.json().catch(() => null);
+      if (!res.ok) return setErrMsg(b?.error?.message || 'Failed to create team');
+      setTeamName('');
+      setTeamShort('');
+      setFeedback(`Created team ${b.name} (${b.shortName}).`);
+      void loadData();
+    } catch {
+      setErrMsg('Network error while creating team.');
+    } finally {
+      setBusyKey(null);
+    }
   };
 
   const handleCreateMatch = async (e: FormEvent) => {
     e.preventDefault();
     setErrMsg(null);
     setFeedback(null);
-    const res = await fetch('/api/matches', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
-      body: JSON.stringify({
-        publicId,
-        matchName,
-        matchFormat,
-        source: 'simulator',
-        team1Id,
-        team2Id,
-      }),
-    });
-    const b = await res.json().catch(() => null);
-    if (!res.ok) return setErrMsg(b?.error?.message || 'Failed to create match');
-    setPublicId('');
-    setMatchName('');
-    setFeedback(`Created simulated match "${b.id}".`);
-    void loadData();
+    setBusyKey('create-match');
+    try {
+      const res = await fetch('/api/matches', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          publicId,
+          matchName,
+          matchFormat,
+          source: 'simulator',
+          team1Id,
+          team2Id,
+        }),
+      });
+      const b = await res.json().catch(() => null);
+      if (!res.ok) return setErrMsg(b?.error?.message || 'Failed to create match');
+      setPublicId('');
+      setMatchName('');
+      setFeedback(`Created simulated match "${b.id}".`);
+      void loadData();
+    } catch {
+      setErrMsg('Network error while creating match.');
+    } finally {
+      setBusyKey(null);
+    }
   };
 
   const runSimAction = async (id: string, action: 'start' | 'pause' | 'resume' | 'stop') => {
     setErrMsg(null);
     setFeedback(null);
-    const res = await fetch(`/api/matches/${encodeURIComponent(id)}/simulate`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
-      body: JSON.stringify({ action, intervalMs }),
-    });
-    const b = await res.json().catch(() => null);
-    if (!res.ok) return setErrMsg(b?.error?.message || `Action ${action} failed`);
-    setFeedback(`Match "${id}": simulator → ${b.simulatorStatus} (gen ${b.ownershipGeneration}).`);
-    void loadData();
+    setBusyKey(`${id}:${action}`);
+    try {
+      const res = await fetch(`/api/matches/${encodeURIComponent(id)}/simulate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ action, intervalMs }),
+      });
+      const b = await res.json().catch(() => null);
+      if (!res.ok) return setErrMsg(b?.error?.message || `Action ${action} failed`);
+      setFeedback(`Match "${id}": simulator → ${b.simulatorStatus} (gen ${b.ownershipGeneration}).`);
+      void loadData();
+    } catch {
+      setErrMsg(`Network error while running ${action}.`);
+    } finally {
+      setBusyKey(null);
+    }
   };
 
   const runToss = async (m: MatchSummary) => {
     if (!m.teams[0]) return;
     setErrMsg(null);
-    const res = await fetch(`/api/matches/${encodeURIComponent(m.id)}/toss`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
-      body: JSON.stringify({ winnerTeamId: m.teams[0].id, decision: 'bat_first' }),
-    });
-    const b = await res.json().catch(() => null);
-    if (!res.ok) return setErrMsg(b?.error?.message || 'Toss failed');
-    setFeedback(`Toss recorded for "${m.id}": ${m.teams[0].shortName} chose bat first.`);
-    void loadData();
+    setBusyKey(`${m.id}:toss`);
+    try {
+      const res = await fetch(`/api/matches/${encodeURIComponent(m.id)}/toss`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ winnerTeamId: m.teams[0].id, decision: 'bat_first' }),
+      });
+      const b = await res.json().catch(() => null);
+      if (!res.ok) return setErrMsg(b?.error?.message || 'Toss failed');
+      setFeedback(`Toss recorded for "${m.id}": ${m.teams[0].shortName} chose bat first.`);
+      void loadData();
+    } catch {
+      setErrMsg('Network error while recording toss.');
+    } finally {
+      setBusyKey(null);
+    }
   };
 
   if (authState === 'loading') {
     return (
-      <div className="mx-auto max-w-[1280px] px-4 py-12 text-sm text-kb-fg-muted">
+      <div className="mx-auto max-w-[1280px] px-4 py-12 text-sm text-kb-fg-muted" role="status">
         Checking admin access…
       </div>
     );
@@ -147,7 +180,7 @@ export function AdminConsoleClient() {
 
   if (authState === 'denied') {
     return (
-      <div className="mx-auto max-w-[640px] px-4 py-16">
+      <div className="mx-auto max-w-[640px] px-4 py-12 sm:py-16">
         <ErrorState
           title="Administrator access required"
           message="Sign in with an administrator account to create matches or control the live ball simulator."
@@ -156,9 +189,9 @@ export function AdminConsoleClient() {
         <div className="mt-4 text-center">
           <Link
             href="/login"
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-kb-primary px-4 py-2 text-sm font-semibold text-white hover:bg-kb-primary-hover"
+            className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg bg-kb-primary px-4 text-sm font-semibold text-kb-on-primary shadow-sm transition-colors hover:bg-kb-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kb-ring focus-visible:ring-offset-2 focus-visible:ring-offset-kb-bg"
           >
-            <ShieldAlert className="h-4 w-4" /> Sign in
+            <ShieldAlert className="h-4 w-4" aria-hidden="true" /> Sign in
           </Link>
         </div>
       </div>
@@ -166,145 +199,192 @@ export function AdminConsoleClient() {
   }
 
   return (
-    <div className="mx-auto max-w-[1280px] space-y-6 px-3 py-6 sm:space-y-8 sm:px-6 sm:py-8">
+    <div className="mx-auto max-w-[1280px] space-y-5 px-3 py-4 sm:space-y-7 sm:px-6 sm:py-8">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="font-heading text-3xl tracking-wide text-kb-fg sm:text-4xl">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-bold leading-tight tracking-tight text-kb-fg min-[375px]:text-3xl sm:text-4xl">
             Admin Match &amp; Simulator Console
           </h1>
-          <p className="text-sm text-kb-fg-muted">
+          <p className="mt-0.5 text-sm text-kb-fg-muted">
             Manage teams, create simulated matches, record tosses, and control the 3-second simulator.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
-          <Link
-            href="/admin/ai-lab"
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-kb-border bg-kb-surface px-3 py-1.5 text-sm font-semibold text-kb-fg hover:bg-kb-elevated"
-          >
+          <Link href="/admin/ai-lab" className={LINK_BUTTON_CLASS}>
             <Sparkles className="h-4 w-4 text-kb-primary" aria-hidden="true" /> Gnani AI Lab
           </Link>
           <Button type="button" variant="secondary" size="sm" onClick={() => void loadData()}>
-            <RefreshCw className="h-4 w-4" /> Refresh
+            <RefreshCw className="h-4 w-4" aria-hidden="true" /> Refresh
           </Button>
         </div>
       </div>
 
       {feedback ? (
-        <div
-          role="status"
-          className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200"
-        >
+        <Alert variant="success" role="status">
           {feedback}
-        </div>
+        </Alert>
       ) : null}
       {errMsg ? (
-        <div
-          role="alert"
-          className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900 dark:border-red-800 dark:bg-red-950/60 dark:text-red-200"
-        >
+        <Alert variant="danger" role="alert">
           {errMsg}
-        </div>
+        </Alert>
       ) : null}
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <form onSubmit={handleCreateTeam} className="space-y-3 rounded-xl border border-kb-border bg-kb-surface p-4 sm:p-5">
-          <h2 className="font-heading text-2xl text-kb-fg">Create Team</h2>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-            <input
-              required
-              value={teamName}
-              onChange={e => setTeamName(e.target.value)}
-              placeholder="Team name"
-              className="rounded-lg border-kb-border-strong bg-kb-input text-sm text-kb-fg placeholder:text-kb-fg-muted focus:border-kb-primary focus:ring-kb-primary sm:col-span-2"
-            />
-            <input
-              required
-              value={teamShort}
-              onChange={e => setTeamShort(e.target.value)}
-              placeholder="IND"
-              maxLength={10}
-              className="rounded-lg border-kb-border-strong bg-kb-input text-sm uppercase text-kb-fg placeholder:text-kb-fg-muted focus:border-kb-primary focus:ring-kb-primary"
-            />
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <form onSubmit={handleCreateTeam} className="kb-card space-y-3 p-4 sm:p-5">
+          <h2 className="kb-section-title">Create Team</h2>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+            <div className="sm:col-span-2">
+              <label htmlFor="admin-team-name" className="kb-label text-xs">
+                Team name
+              </label>
+              <input
+                id="admin-team-name"
+                required
+                value={teamName}
+                onChange={e => setTeamName(e.target.value)}
+                placeholder="Team name"
+                className="kb-input mt-1"
+              />
+            </div>
+            <div>
+              <label htmlFor="admin-team-short" className="kb-label text-xs">
+                Short code
+              </label>
+              <input
+                id="admin-team-short"
+                required
+                value={teamShort}
+                onChange={e => setTeamShort(e.target.value)}
+                placeholder="IND"
+                maxLength={10}
+                className="kb-input mt-1 uppercase"
+              />
+            </div>
           </div>
-          <Button type="submit" size="sm" className="w-full sm:w-auto">
-            <Plus className="h-4 w-4" /> Add Team
+          <Button type="submit" size="md" className="w-full sm:w-auto" loading={busyKey === 'create-team'} loadingText="Adding team">
+            <Plus className="h-4 w-4" aria-hidden="true" /> Add Team
           </Button>
         </form>
 
-        <form onSubmit={handleCreateMatch} className="space-y-3 rounded-xl border border-kb-border bg-kb-surface p-4 sm:p-5">
-          <h2 className="font-heading text-2xl text-kb-fg">Create Simulated Match</h2>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <form onSubmit={handleCreateMatch} className="kb-card space-y-3 p-4 sm:p-5">
+          <h2 className="kb-section-title">Create Simulated Match</h2>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <div>
+              <label htmlFor="admin-match-slug" className="kb-label text-xs">
+                Public slug
+              </label>
+              <input
+                id="admin-match-slug"
+                required
+                value={publicId}
+                onChange={e => setPublicId(e.target.value)}
+                placeholder="slug (e.g. demo-2)"
+                className="kb-input mt-1"
+              />
+            </div>
+            <div>
+              <label htmlFor="admin-match-format" className="kb-label text-xs">
+                Format
+              </label>
+              <select
+                id="admin-match-format"
+                value={matchFormat}
+                onChange={e => setMatchFormat(e.target.value as MatchFormat)}
+                className="kb-input mt-1"
+              >
+                <option value="t10">T10</option>
+                <option value="t20">T20</option>
+                <option value="odi">ODI</option>
+                <option value="t50">T50</option>
+                <option value="test">Test</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label htmlFor="admin-match-title" className="kb-label text-xs">
+              Match title
+            </label>
             <input
+              id="admin-match-title"
               required
-              value={publicId}
-              onChange={e => setPublicId(e.target.value)}
-              placeholder="slug (e.g. demo-2)"
-              className="rounded-lg border-kb-border-strong bg-kb-input text-sm text-kb-fg placeholder:text-kb-fg-muted focus:border-kb-primary focus:ring-kb-primary"
+              value={matchName}
+              onChange={e => setMatchName(e.target.value)}
+              placeholder="Match title"
+              className="kb-input mt-1"
             />
-            <select
-              value={matchFormat}
-              onChange={e => setMatchFormat(e.target.value as MatchFormat)}
-              className="rounded-lg border-kb-border-strong bg-kb-input text-sm text-kb-fg focus:border-kb-primary focus:ring-kb-primary"
-            >
-              <option value="t10">T10</option>
-              <option value="t20">T20</option>
-              <option value="odi">ODI</option>
-              <option value="t50">T50</option>
-              <option value="test">Test</option>
-            </select>
           </div>
-          <input
-            required
-            value={matchName}
-            onChange={e => setMatchName(e.target.value)}
-            placeholder="Match title"
-            className="w-full rounded-lg border-kb-border-strong bg-kb-input text-sm text-kb-fg placeholder:text-kb-fg-muted focus:border-kb-primary focus:ring-kb-primary"
-          />
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <select
-              required
-              value={team1Id}
-              onChange={e => setTeam1Id(e.target.value)}
-              className="rounded-lg border-kb-border-strong bg-kb-input text-sm text-kb-fg focus:border-kb-primary focus:ring-kb-primary"
-            >
-              <option value="">Team 1</option>
-              {teams.map(t => (
-                <option key={t.id} value={t.id}>{t.name}</option>
-              ))}
-            </select>
-            <select
-              required
-              value={team2Id}
-              onChange={e => setTeam2Id(e.target.value)}
-              className="rounded-lg border-kb-border-strong bg-kb-input text-sm text-kb-fg focus:border-kb-primary focus:ring-kb-primary"
-            >
-              <option value="">Team 2</option>
-              {teams.map(t => (
-                <option key={t.id} value={t.id}>{t.name}</option>
-              ))}
-            </select>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <div>
+              <label htmlFor="admin-team1" className="kb-label text-xs">
+                Team 1
+              </label>
+              <select
+                id="admin-team1"
+                required
+                value={team1Id}
+                onChange={e => setTeam1Id(e.target.value)}
+                className="kb-input mt-1"
+              >
+                <option value="">Team 1</option>
+                {teams.map(t => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="admin-team2" className="kb-label text-xs">
+                Team 2
+              </label>
+              <select
+                id="admin-team2"
+                required
+                value={team2Id}
+                onChange={e => setTeam2Id(e.target.value)}
+                className="kb-input mt-1"
+              >
+                <option value="">Team 2</option>
+                {teams.map(t => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
-          <Button type="submit" size="sm" className="w-full sm:w-auto">
-            <Plus className="h-4 w-4" /> Create Match
+          <Button
+            type="submit"
+            size="md"
+            className="w-full sm:w-auto"
+            loading={busyKey === 'create-match'}
+            loadingText="Creating match"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" /> Create Match
           </Button>
         </form>
       </div>
 
-      <section className="rounded-xl border border-kb-border bg-kb-surface p-4 sm:p-5">
-        <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <h2 className="font-heading text-2xl text-kb-fg">Matches &amp; Simulator Control</h2>
-          <label className="flex items-center gap-2 text-xs font-semibold text-kb-fg-muted">
-            Interval (ms)
+      <section className="kb-card p-4 sm:p-5">
+        <div className="mb-4 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <h2 className="kb-section-title">Matches &amp; Simulator Control</h2>
+          <div className="flex items-center gap-2">
+            <label htmlFor="admin-interval" className="kb-label shrink-0 text-xs">
+              Interval (ms)
+            </label>
             <input
+              id="admin-interval"
               type="number"
+              inputMode="numeric"
               min={500}
               max={60000}
               step={500}
               value={intervalMs}
               onChange={e => setIntervalMs(Number(e.target.value))}
-              className="w-24 rounded-lg border-kb-border-strong bg-kb-input text-xs text-kb-fg focus:border-kb-primary focus:ring-kb-primary"
+              className="kb-input w-24 min-h-[40px] py-1 text-xs tabular-nums"
             />
-          </label>
+          </div>
         </div>
 
         {matches.length === 0 ? (
@@ -314,7 +394,7 @@ export function AdminConsoleClient() {
             {matches.map(m => (
               <div
                 key={m.matchUuid}
-                className="flex flex-col gap-3 rounded-xl border border-kb-border bg-kb-elevated/40 p-4 lg:flex-row lg:items-center lg:justify-between"
+                className="flex flex-col gap-3 rounded-xl border border-kb-border bg-kb-elevated p-3.5 sm:p-4 lg:flex-row lg:items-center lg:justify-between"
               >
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
@@ -322,34 +402,69 @@ export function AdminConsoleClient() {
                     <FormatBadge format={m.format} />
                     <Link
                       href={`/matches/${encodeURIComponent(m.id)}`}
-                      className="break-words font-semibold text-kb-fg hover:text-kb-primary"
+                      className="break-words text-sm font-semibold text-kb-fg hover:text-kb-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kb-ring"
                     >
                       {m.matchName} ({m.id})
                     </Link>
                   </div>
-                  <p className="mt-1 text-xs text-kb-fg-muted">
-                    Seq #{m.lastSeq}{m.score ? ` · ${m.score.runs}/${m.score.wickets} (${m.score.overs} ov)` : ''}
+                  <p className="mt-1 text-xs tabular-nums text-kb-fg-muted">
+                    Seq #{m.lastSeq}
+                    {m.score ? ` · ${m.score.runs}/${m.score.wickets} (${m.score.overs} ov)` : ''}
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {m.status === 'scheduled' ? (
-                    <Button type="button" variant="secondary" size="sm" onClick={() => void runToss(m)}>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      loading={busyKey === `${m.id}:toss`}
+                      loadingText="Recording"
+                      onClick={() => void runToss(m)}
+                    >
                       Record Toss
                     </Button>
                   ) : null}
                   {m.source === 'simulator' ? (
                     <>
-                      <Button type="button" size="sm" onClick={() => void runSimAction(m.id, 'start')}>
-                        <Play className="h-3.5 w-3.5" /> Start
+                      <Button
+                        type="button"
+                        size="sm"
+                        loading={busyKey === `${m.id}:start`}
+                        loadingText="Starting"
+                        onClick={() => void runSimAction(m.id, 'start')}
+                      >
+                        <Play className="h-3.5 w-3.5" aria-hidden="true" /> Start
                       </Button>
-                      <Button type="button" variant="secondary" size="sm" onClick={() => void runSimAction(m.id, 'pause')}>
-                        <Pause className="h-3.5 w-3.5" /> Pause
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        loading={busyKey === `${m.id}:pause`}
+                        loadingText="Pausing"
+                        onClick={() => void runSimAction(m.id, 'pause')}
+                      >
+                        <Pause className="h-3.5 w-3.5" aria-hidden="true" /> Pause
                       </Button>
-                      <Button type="button" variant="secondary" size="sm" onClick={() => void runSimAction(m.id, 'resume')}>
-                        <RotateCcw className="h-3.5 w-3.5" /> Resume
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        loading={busyKey === `${m.id}:resume`}
+                        loadingText="Resuming"
+                        onClick={() => void runSimAction(m.id, 'resume')}
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" /> Resume
                       </Button>
-                      <Button type="button" variant="ghost" size="sm" onClick={() => void runSimAction(m.id, 'stop')}>
-                        <Square className="h-3.5 w-3.5" /> Stop
+                      <Button
+                        type="button"
+                        variant="danger"
+                        size="sm"
+                        loading={busyKey === `${m.id}:stop`}
+                        loadingText="Stopping"
+                        onClick={() => void runSimAction(m.id, 'stop')}
+                      >
+                        <Square className="h-3.5 w-3.5" aria-hidden="true" /> Stop
                       </Button>
                     </>
                   ) : null}
