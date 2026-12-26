@@ -34,7 +34,7 @@ const gnaniChoiceSchema = z.object({
   index: z.number().int().nonnegative().optional(),
   message: z.object({
     role: z.string().optional(),
-    content: z.union([z.string().min(1), z.array(gnaniContentPartSchema).min(1), z.null()]),
+    content: z.union([z.string(), z.array(gnaniContentPartSchema).min(1), z.null()]),
   }),
   finish_reason: z.string().nullable().optional(),
 });
@@ -96,9 +96,11 @@ const CREDIT_EXHAUSTION_PATTERNS = [
 ];
 
 function stripPotentialSecrets(text: string, keysToRedact: string[]): string {
-  let clean = text.replace(/Bearer\s+\S+/gi, 'Bearer [REDACTED]');
+  let clean = text
+    .replace(/Bearer\s+\S+/gi, 'Bearer [REDACTED]')
+    .replace(/X-API-Key-ID["']?\s*[:=]\s*["']?\S+/gi, 'X-API-Key-ID: [REDACTED]');
   for (const key of keysToRedact) {
-    if (key && key.length >= 6) {
+    if (key && key.length >= 4) {
       clean = clean.split(key).join('[REDACTED]');
     }
   }
@@ -143,7 +145,10 @@ function classifyHttpError(
     return {
       code: 'AUTH_ERROR',
       httpStatus: 401,
-      message: 'Gnani authentication failed. Check the configured API key.',
+      message:
+        status === 403
+          ? 'Gnani access denied (HTTP 403). Check API key permissions.'
+          : 'Gnani authentication failed. Check the configured API key.',
       retrySameAccount: false,
     };
   }
@@ -265,9 +270,15 @@ export async function generateGnaniCompletion(
   };
 
   let totalAttempts = 0;
+  const overallStartMs = performance.now();
+
+  const waitBackoff = async (retryIndex: number): Promise<void> => {
+    const baseMs = Math.min(1200, 200 * Math.pow(2, retryIndex));
+    const jitterMs = Math.floor(Math.random() * 120);
+    await new Promise(resolve => setTimeout(resolve, baseMs + jitterMs));
+  };
 
   const callAccount = async (account: ResolvedGnaniAccount): Promise<GnaniCompletionResult> => {
-    const startMs = performance.now();
     let lastError: GnaniError | null = null;
 
     for (let retry = 0; retry <= maxRetries; retry++) {
@@ -288,7 +299,7 @@ export async function generateGnaniCompletion(
           cache: 'no-store',
         });
 
-        const latencyMs = Math.max(0, Math.round(performance.now() - startMs));
+        const latencyMs = Math.max(0, Math.round(performance.now() - overallStartMs));
         const rawText = await response.text();
 
         if (!response.ok) {
@@ -330,6 +341,7 @@ export async function generateGnaniCompletion(
           });
 
           if (classified.retrySameAccount && retry < maxRetries) {
+            await waitBackoff(retry);
             continue;
           }
           throw lastError;
@@ -435,7 +447,7 @@ export async function generateGnaniCompletion(
         if (err instanceof GnaniError) {
           throw err;
         }
-        const latencyMs = Math.max(0, Math.round(performance.now() - startMs));
+        const latencyMs = Math.max(0, Math.round(performance.now() - overallStartMs));
         const isAbort =
           err instanceof Error && (err.name === 'AbortError' || /abort/i.test(err.message));
 
@@ -473,6 +485,7 @@ export async function generateGnaniCompletion(
         });
 
         if (!isAbort && retry < maxRetries) {
+          await waitBackoff(retry);
           continue;
         }
         throw lastError;

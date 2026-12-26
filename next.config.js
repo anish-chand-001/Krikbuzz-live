@@ -15,6 +15,7 @@ const nextConfig = {
               "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com",
               "img-src 'self' data: blob: https:",
               "font-src 'self' https://fonts.gstatic.com",
+              "media-src 'self' blob:",
               process.env.NODE_ENV === 'production'
                 ? "connect-src 'self' wss: https:"
                 : "connect-src 'self' ws://localhost:* ws://127.0.0.1:* wss: https:",
@@ -47,7 +48,7 @@ const nextConfig = {
               'geolocation=()',
               'gyroscope=()',
               'magnetometer=()',
-              'microphone=()',
+              'microphone=(self)',
               'payment=()',
               'usb=()',
             ].join(', '),

@@ -20,6 +20,8 @@ import {
   listRecentConversationHistory,
   listUserConversations,
   persistAskTurn,
+  softDeleteOwnedConversation,
+  updateOwnedConversation,
 } from '../repositories/ask.repo';
 import {
   parseAskLlmOutput,
@@ -149,6 +151,15 @@ export async function askTheMatch(
     throw new AskConversationError('CONVERSATION_NOT_FOUND', 404, 'Conversation not found.');
   }
 
+  if (conversation && conversation.expiresAt.getTime() <= Date.now()) {
+    throw new AskConversationError('CONVERSATION_EXPIRED', 410, 'Conversation has expired. Please start a new chat.');
+  }
+
+  // If the match reset to a new cycle, start a fresh conversation transparently so turns never mix cycles.
+  if (conversation && conversation.cycleId !== snapshot.match.cycleId) {
+    conversation = null;
+  }
+
   if (!conversation) {
     conversation = await createConversation({
       userId: params.userId,
@@ -261,8 +272,8 @@ export async function askTheMatch(
       source = 'deterministic_fallback';
       fallbackReason = err instanceof AiExecutionError ? err.category : 'provider_error';
       latencyMs = Date.now() - start;
-      provider = 'gnani';
-      model = 'evon-v3.5';
+      provider = 'deterministic';
+      model = 'cricket-engine-v1';
       logger.warn(
         { matchId: snapshot.match.id, intent: classified.intent, reason: fallbackReason },
         'Ask the Match falling back to grounded deterministic answer'
@@ -320,7 +331,6 @@ export async function askTheMatch(
     inputTokens,
     outputTokens,
     updatedEntityContext,
-    newMessageCount: (conversation.messageCount ?? 0) + 2,
   });
 
   return {
@@ -335,10 +345,88 @@ export async function askTheMatch(
     intent: classified.intent,
     confidence: classified.confidence,
     source,
+    isHypothetical: classified.intent === 'HYPOTHETICAL_SCENARIO',
     needsClarification: classified.needsClarification,
     suggestedFollowUps: composed.suggestedFollowUps,
     createdAt: assistantMessage.createdAt.toISOString(),
   };
+}
+
+export async function createUserAskConversation(params: {
+  matchIdentifier: string;
+  userId: string;
+  title?: string;
+  preferredLanguage?: string;
+}) {
+  const snapshot = await getMatchIntelligenceSnapshot(params.matchIdentifier, undefined, {
+    includeCommentary: false,
+  });
+  if (!snapshot.match.cycleId) {
+    throw new AiExecutionError('provider_error', 'Match has no active cycle.', false);
+  }
+  const created = await createConversation({
+    userId: params.userId,
+    matchId: snapshot.match.uuid,
+    cycleId: snapshot.match.cycleId,
+    title: params.title?.trim() || 'Match Q&A',
+    preferredLanguage: params.preferredLanguage ?? 'auto',
+  });
+  return {
+    id: created.id,
+    title: created.title,
+    preferredLanguage: created.preferredLanguage,
+    messageCount: created.messageCount,
+    createdAt: created.createdAt.toISOString(),
+    updatedAt: created.updatedAt.toISOString(),
+  };
+}
+
+export async function updateUserAskConversation(params: {
+  matchIdentifier: string;
+  userId: string;
+  conversationId: string;
+  title?: string;
+  preferredLanguage?: string;
+}) {
+  const snapshot = await getMatchIntelligenceSnapshot(params.matchIdentifier, undefined, {
+    includeCommentary: false,
+  });
+  const updated = await updateOwnedConversation({
+    conversationId: params.conversationId,
+    userId: params.userId,
+    matchId: snapshot.match.uuid,
+    title: params.title,
+    preferredLanguage: params.preferredLanguage,
+  });
+  if (!updated) {
+    throw new AskConversationError('CONVERSATION_NOT_FOUND', 404, 'Conversation not found.');
+  }
+  return {
+    id: updated.id,
+    title: updated.title,
+    preferredLanguage: updated.preferredLanguage,
+    messageCount: updated.messageCount,
+    updatedAt: updated.updatedAt.toISOString(),
+  };
+}
+
+export async function deleteUserAskConversation(params: {
+  matchIdentifier: string;
+  userId: string;
+  conversationId: string;
+}) {
+  const snapshot = await getMatchIntelligenceSnapshot(params.matchIdentifier, undefined, {
+    includeCommentary: false,
+  });
+  const deleted = await softDeleteOwnedConversation({
+    conversationId: params.conversationId,
+    userId: params.userId,
+    matchId: snapshot.match.uuid,
+  });
+  if (!deleted) {
+    throw new AskConversationError('CONVERSATION_NOT_FOUND', 404, 'Conversation not found.');
+  }
+  return { deleted: true, conversationId: params.conversationId };
 }
 
 export async function getUserAskConversations(params: {
@@ -369,6 +457,8 @@ export async function getUserAskConversationDetail(params: {
   matchIdentifier: string;
   userId: string;
   conversationId: string;
+  limit?: number;
+  before?: string;
 }) {
   const snapshot = await getMatchIntelligenceSnapshot(params.matchIdentifier, undefined, {
     includeCommentary: false,
@@ -381,10 +471,15 @@ export async function getUserAskConversationDetail(params: {
   if (!conversation) {
     throw new AskConversationError('CONVERSATION_NOT_FOUND', 404, 'Conversation not found.');
   }
-  const messages = await listConversationMessages({
+  if (conversation.expiresAt.getTime() <= Date.now()) {
+    throw new AskConversationError('CONVERSATION_EXPIRED', 410, 'Conversation has expired.');
+  }
+  const page = await listConversationMessages({
     conversationId: conversation.id,
     userId: params.userId,
     matchId: snapshot.match.uuid,
+    limit: params.limit,
+    before: params.before,
   });
   return {
     conversation: {
@@ -394,7 +489,9 @@ export async function getUserAskConversationDetail(params: {
       messageCount: conversation.messageCount,
       updatedAt: conversation.updatedAt.toISOString(),
     },
-    messages: messages.map(m => ({
+    hasMore: page.hasMore,
+    nextBefore: page.nextBefore,
+    messages: page.messages.map(m => ({
       id: m.id,
       role: m.role as 'user' | 'assistant',
       text: m.originalText,

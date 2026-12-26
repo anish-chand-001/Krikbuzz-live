@@ -17,6 +17,7 @@ import {
   Clock,
   ChevronDown,
   MessageSquare,
+  Mic,
   Radio,
   RefreshCw,
   Send,
@@ -36,6 +37,7 @@ import { cn } from '@/lib/utils/cn';
 import { useSession } from '@/components/auth/SessionProvider';
 import { AiAnalystPanel } from '@/components/match/ai/analyst/AiAnalystPanel';
 import { AskMatchPanel } from '@/components/match/ai/ask-the-match/AskMatchPanel';
+import { VoiceAssistantPanel } from '@/components/match/ai/voice/VoiceAssistantPanel';
 import {
   useMatchStream,
   type ChatStreamMessage,
@@ -207,7 +209,7 @@ function initialsFor(name: string): string {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
-type TabKey = 'balls' | 'scorecard' | 'predictions' | 'leaderboard' | 'chat' | 'analysis' | 'ask';
+type TabKey = 'balls' | 'scorecard' | 'predictions' | 'leaderboard' | 'chat' | 'analysis' | 'ask' | 'voice';
 
 const TAB_DEFS = [
   { id: 'balls', label: 'Live', icon: Radio },
@@ -217,9 +219,10 @@ const TAB_DEFS = [
   { id: 'chat', label: 'Chat', icon: MessageSquare },
   { id: 'analysis', label: 'AI Analyst', icon: BarChart3 },
   { id: 'ask', label: 'Ask Match', icon: Sparkles },
+  { id: 'voice', label: 'Voice', icon: Mic },
 ] as const;
 
-const MATCH_TAB_IDS: TabKey[] = ['balls', 'scorecard', 'analysis', 'ask'];
+const MATCH_TAB_IDS: TabKey[] = ['balls', 'scorecard', 'analysis', 'ask', 'voice'];
 const COMMUNITY_TAB_IDS: TabKey[] = ['predictions', 'leaderboard', 'chat'];
 
 const CTA_LINK_CLASS =
@@ -246,6 +249,7 @@ export function MatchDetailClient({
   const [commentary, setCommentary] = useState<CommentaryCardData[]>([]);
   const [commentaryAnalyzing, setCommentaryAnalyzing] = useState(false);
   const [commentaryUnavailable, setCommentaryUnavailable] = useState(false);
+  const [analystRevision, setAnalystRevision] = useState(0);
   const commentarySeqRef = useRef(0);
   const commentaryAnalyzingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
@@ -459,6 +463,9 @@ export function MatchDetailClient({
       setCommentaryAnalyzing(false);
       setCommentaryUnavailable(false);
       if (commentaryAnalyzingTimerRef.current) clearTimeout(commentaryAnalyzingTimerRef.current);
+    },
+    onAnalystInsight: () => {
+      setAnalystRevision(prev => prev + 1);
     },
     onLeaderboardUpdated: () => {
       void loadLeaderboard();
@@ -894,6 +901,34 @@ export function MatchDetailClient({
         analyzing={commentaryAnalyzing}
         temporarilyUnavailable={commentaryUnavailable}
       />
+
+      {/* Compact AI Intelligence entry strip — never crowds the broadcast scoreboard */}
+      <div className="mb-4 grid grid-cols-3 gap-2">
+        <button
+          type="button"
+          onClick={() => setTab('analysis')}
+          className="flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-kb-border bg-kb-surface px-2 py-2 text-xs font-semibold text-kb-fg transition-colors hover:border-kb-primary hover:text-kb-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kb-ring"
+        >
+          <BarChart3 className="h-4 w-4 shrink-0 text-kb-primary" aria-hidden="true" />
+          <span className="truncate">Analyst</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('ask')}
+          className="flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-kb-border bg-kb-surface px-2 py-2 text-xs font-semibold text-kb-fg transition-colors hover:border-kb-warning hover:text-kb-warning focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kb-ring"
+        >
+          <Sparkles className="h-4 w-4 shrink-0 text-kb-warning" aria-hidden="true" />
+          <span className="truncate">Ask Match</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('voice')}
+          className="flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-kb-border bg-kb-surface px-2 py-2 text-xs font-semibold text-kb-fg transition-colors hover:border-kb-primary hover:text-kb-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kb-ring"
+        >
+          <Mic className="h-4 w-4 shrink-0 text-kb-primary" aria-hidden="true" />
+          <span className="truncate">Voice AI</span>
+        </button>
+      </div>
         </>
       ) : (
         <header className="mb-4 flex flex-wrap items-end justify-between gap-3 border-b border-kb-border pb-4">
@@ -920,14 +955,14 @@ export function MatchDetailClient({
           aria-label={view === 'community' ? 'Community sections' : 'Match sections'}
           className={cn(
             'relative grid w-full rounded-full border border-kb-border-strong bg-kb-elevated p-1',
-            visibleTabs.length === 3 ? 'grid-cols-3' : 'grid-cols-4'
+            visibleTabs.length === 3 ? 'grid-cols-3' : visibleTabs.length === 5 ? 'grid-cols-5' : 'grid-cols-4'
           )}
         >
           <span aria-hidden="true" className="pointer-events-none absolute inset-x-1 inset-y-1">
             <span
               className={cn(
                 'block h-full rounded-full border bg-kb-surface shadow-sm transition-transform duration-300 ease-out motion-reduce:transition-none',
-                visibleTabs.length === 3 ? 'w-1/3' : 'w-1/4',
+                visibleTabs.length === 3 ? 'w-1/3' : visibleTabs.length === 5 ? 'w-1/5' : 'w-1/4',
                 tab === 'ask' ? 'border-kb-warning' : 'border-kb-primary'
               )}
               style={{ transform: `translateX(${activeTabIndex * 100}%)` }}
@@ -1535,7 +1570,12 @@ export function MatchDetailClient({
           aria-labelledby="tab-analysis"
           className="focus-visible:outline-none"
         >
-          <AiAnalystPanel matchId={matchId} isAuthenticated={Boolean(user)} liveSeq={lastSeq} />
+          <AiAnalystPanel
+            matchId={matchId}
+            isAuthenticated={Boolean(user)}
+            liveSeq={lastSeq}
+            realtimeRevision={analystRevision}
+          />
         </div>
       ) : null}
 
@@ -1547,6 +1587,17 @@ export function MatchDetailClient({
           className="focus-visible:outline-none"
         >
           <AskMatchPanel matchId={matchId} isAuthenticated={Boolean(user)} />
+        </div>
+      ) : null}
+
+      {tab === 'voice' ? (
+        <div
+          role="tabpanel"
+          id="panel-voice"
+          aria-labelledby="tab-voice"
+          className="focus-visible:outline-none"
+        >
+          <VoiceAssistantPanel matchId={matchId} isAuthenticated={Boolean(user)} />
         </div>
       ) : null}
     </div>

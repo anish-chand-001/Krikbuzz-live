@@ -3,6 +3,7 @@ import { AiExecutor } from '@/ai/core/ai.executor';
 import { AiExecutionError } from '@/ai/core/ai.errors';
 import type { AiGenerationRequest, AiGenerationResult } from '@/ai/core/ai.types';
 import { GnaniProvider } from '@/ai/providers/gnani-provider';
+import { computePlayerComparison } from '@/ai/shared/intelligence/analytics';
 import { getMatchIntelligenceSnapshot } from '@/ai/shared/intelligence/cricket-intelligence.service';
 import type { MatchIntelligenceSnapshot } from '@/ai/shared/intelligence/types';
 import {
@@ -42,17 +43,39 @@ export interface AnalystServiceDeps {
   skipAiProvider?: boolean;
 }
 
-function buildCompactAnalystContext(snapshot: MatchIntelligenceSnapshot) {
-  const inn = snapshot.currentInnings;
+function buildCompactAnalystContext(
+  snapshot: MatchIntelligenceSnapshot,
+  options: { playerIds?: string[]; inningsNumber?: number } = {}
+) {
+  const inn =
+    (options.inningsNumber
+      ? snapshot.innings.find(i => i.inningsNumber === options.inningsNumber)
+      : undefined) ?? snapshot.currentInnings;
+  const playerComparison =
+    options.playerIds && options.playerIds.length === 2
+      ? computePlayerComparison(snapshot, options.playerIds[0], options.playerIds[1])
+      : null;
+  const selectedIds = new Set(options.playerIds ?? []);
   return {
     match: {
       id: snapshot.match.id,
       name: snapshot.match.name,
       format: snapshot.match.format,
       status: snapshot.match.status,
+      toss: snapshot.match.toss,
+      venue: snapshot.match.venue?.name ?? null,
       result: snapshot.match.result?.resultDescription ?? null,
     },
     teams: snapshot.teams.map(t => ({ name: t.name, shortName: t.shortName })),
+    inningsOverview: snapshot.innings.map(i => ({
+      inningsNumber: i.inningsNumber,
+      battingTeam: i.battingTeamShortName,
+      runs: i.totalRuns,
+      wickets: i.totalWickets,
+      overs: i.overs,
+      runRate: i.runRate,
+      target: i.target,
+    })),
     currentInnings: inn
       ? {
           inningsNumber: inn.inningsNumber,
@@ -71,23 +94,29 @@ function buildCompactAnalystContext(snapshot: MatchIntelligenceSnapshot) {
           ballsRemaining: inn.ballsRemaining,
           requiredRunRate: inn.requiredRunRate,
           extras: inn.extras,
-          topBatters: inn.batters.slice(0, 6).map(b => ({
-            name: b.name,
-            runs: b.runs,
-            balls: b.balls,
-            fours: b.fours,
-            sixes: b.sixes,
-            strikeRate: b.strikeRate,
-            isOut: b.isOut,
-          })),
-          topBowlers: inn.bowlers.slice(0, 6).map(bw => ({
-            name: bw.name,
-            overs: bw.overs,
-            runsConceded: bw.runsConceded,
-            wickets: bw.wickets,
-            economy: bw.economy,
-            dotBallPct: bw.dotBallPct,
-          })),
+          topBatters: [...inn.batters]
+            .sort((a, b) => (selectedIds.has(b.playerId) ? 1 : 0) - (selectedIds.has(a.playerId) ? 1 : 0) || b.runs - a.runs)
+            .slice(0, 6)
+            .map(b => ({
+              name: b.name,
+              runs: b.runs,
+              balls: b.balls,
+              fours: b.fours,
+              sixes: b.sixes,
+              strikeRate: b.strikeRate,
+              isOut: b.isOut,
+            })),
+          topBowlers: [...inn.bowlers]
+            .sort((a, b) => (selectedIds.has(b.playerId) ? 1 : 0) - (selectedIds.has(a.playerId) ? 1 : 0) || b.wickets - a.wickets)
+            .slice(0, 6)
+            .map(bw => ({
+              name: bw.name,
+              overs: bw.overs,
+              runsConceded: bw.runsConceded,
+              wickets: bw.wickets,
+              economy: bw.economy,
+              dotBallPct: bw.dotBallPct,
+            })),
           partnership: inn.currentPartnership
             ? {
                 batters: [inn.currentPartnership.batter1Name, inn.currentPartnership.batter2Name],
@@ -95,6 +124,7 @@ function buildCompactAnalystContext(snapshot: MatchIntelligenceSnapshot) {
                 balls: inn.currentPartnership.balls,
               }
             : null,
+          milestones: (inn.milestones ?? []).map(m => m.label),
           momentumSignals: inn.momentumSignals.map(s => ({
             title: s.title,
             description: s.description,
@@ -103,6 +133,7 @@ function buildCompactAnalystContext(snapshot: MatchIntelligenceSnapshot) {
           recentScoringLast12Balls: inn.recentScoringLast12Balls,
         }
       : null,
+    playerComparison,
     teamComparison: snapshot.teamComparison,
   };
 }
@@ -143,8 +174,18 @@ export function shouldTriggerEventAnalysis(
     return 'event_rate_shift';
   }
   const batter = inn.batters.find(b => b.playerId === lastBall.batterId);
-  if (batter && (batter.runs >= 50 && batter.runs - lastBall.runsBatter < 50)) {
+  if (
+    batter &&
+    ((batter.runs >= 100 && batter.runs - lastBall.runsBatter < 100) ||
+      (batter.runs >= 50 && batter.runs - lastBall.runsBatter < 50))
+  ) {
     return 'event_milestone';
+  }
+  if (inn.momentumSignals.some(s => s.type === 'consecutive_wickets' || s.type === 'boundary_burst')) {
+    return 'event_milestone';
+  }
+  if (lastBall.isLegal && inn.legalBalls > 0 && inn.legalBalls % (inn.ballsPerOver * 2) === 0) {
+    return 'periodic';
   }
   return null;
 }
@@ -168,7 +209,10 @@ export async function generateMatchAnalysis(
     throw new AiExecutionError('provider_error', 'Match has no active cycle to analyze.', false);
   }
 
-  const extraKey = params.request.playerIds ? params.request.playerIds.slice().sort().join(':') : '';
+  const extraParts: string[] = [];
+  if (params.request.playerIds?.length) extraParts.push(params.request.playerIds.slice().sort().join(':'));
+  if (params.request.inningsNumber) extraParts.push(`inn${params.request.inningsNumber}`);
+  const extraKey = extraParts.join('|');
   const stateHash = extraKey
     ? createHash('sha256').update(`${snapshot.stateHash}:${extraKey}`).digest('hex')
     : snapshot.stateHash;
@@ -185,8 +229,16 @@ export async function generateMatchAnalysis(
     if (cached) return cached;
   }
 
-  const baseline = buildDeterministicAnalysis(snapshot, params.request.type, params.request.playerIds);
-  const inn = snapshot.currentInnings;
+  const baseline = buildDeterministicAnalysis(
+    snapshot,
+    params.request.type,
+    params.request.playerIds,
+    params.request.inningsNumber
+  );
+  const inn =
+    (params.request.inningsNumber
+      ? snapshot.innings.find(i => i.inningsNumber === params.request.inningsNumber)
+      : undefined) ?? snapshot.currentInnings;
   const hasPlayableData = Boolean(inn && (inn.legalBalls > 0 || inn.totalRuns > 0 || inn.totalWickets > 0));
 
   // Protect credits: never call Gnani when there is no recorded play yet
@@ -215,13 +267,20 @@ export async function generateMatchAnalysis(
       model: 'cricket-engine-v1',
       promptVersion: ANALYST_PROMPT_VERSION,
       accountLabel: 'none',
+      contextVersion: snapshot.contextVersion ?? '2.0',
+      sequenceStart: Math.max(0, snapshot.match.lastSeq - (inn?.recentDeliveries.length ?? 0)),
+      sequenceEnd: snapshot.match.lastSeq,
       latencyMs: 0,
       inputTokens: 0,
       outputTokens: 0,
+      forceOverwrite: Boolean(params.request.force),
     });
   }
 
-  const compactContext = buildCompactAnalystContext(snapshot);
+  const compactContext = buildCompactAnalystContext(snapshot, {
+    playerIds: params.request.playerIds,
+    inningsNumber: params.request.inningsNumber,
+  });
   const requestId = `analyst:${snapshot.match.id}:${params.request.type}:${snapshot.match.lastSeq}`;
   const start = Date.now();
 
@@ -297,10 +356,10 @@ export async function generateMatchAnalysis(
       requestStatus: `fallback:${fallbackReason}`.slice(0, 40),
       latencyMs: Date.now() - start,
     });
-    // Graceful verified fallback — never fabricate AI stats
+    // Graceful verified fallback — never fabricate AI stats or misattribute provider
     finalOutput = baseline;
-    provider = 'gnani';
-    model = 'evon-v3.5';
+    provider = 'deterministic';
+    model = 'cricket-engine-v1';
     latencyMs = Date.now() - start;
   }
 
@@ -322,6 +381,7 @@ export async function generateMatchAnalysis(
       overs: inn?.overs ?? null,
       fallbackUsed,
       fallbackReason,
+      ...(fallbackUsed ? { intendedProvider: 'gnani' } : {}),
       capturedAt: snapshot.capturedAt,
     },
     importance: finalOutput.importance,
@@ -329,15 +389,19 @@ export async function generateMatchAnalysis(
     model,
     promptVersion: ANALYST_PROMPT_VERSION,
     accountLabel,
+    contextVersion: snapshot.contextVersion ?? '2.0',
+    sequenceStart: Math.max(0, snapshot.match.lastSeq - (inn?.recentDeliveries.length ?? 0)),
+    sequenceEnd: snapshot.match.lastSeq,
     latencyMs,
     inputTokens,
     outputTokens,
+    forceOverwrite: Boolean(params.request.force),
   });
 }
 
 export async function getMatchAnalysisHistory(
   matchIdentifier: string,
-  options: { type?: AnalystType; limit?: number } = {}
+  options: { type?: AnalystType; limit?: number; inningsNumber?: number } = {}
 ) {
   const snapshot = await getMatchIntelligenceSnapshot(matchIdentifier, undefined, {
     includeCommentary: false,
@@ -345,6 +409,7 @@ export async function getMatchAnalysisHistory(
   const history = await listMatchAnalyses({
     matchId: snapshot.match.uuid,
     publicMatchId: snapshot.match.id,
+    cycleId: snapshot.match.cycleId,
     analysisType: options.type,
     limit: options.limit ?? 15,
   });
@@ -354,19 +419,57 @@ export async function getMatchAnalysisHistory(
   const preview = latest
     ? null
     : {
-        ...buildDeterministicAnalysis(snapshot, options.type ?? 'live_analysis'),
+        ...buildDeterministicAnalysis(
+          snapshot,
+          options.type ?? 'live_analysis',
+          undefined,
+          options.inningsNumber
+        ),
         snapshotSequence: snapshot.match.lastSeq,
         matchStatus: snapshot.match.status,
         source: 'deterministic_preview' as const,
       };
 
+  const latestIsOutdated = Boolean(latest && latest.snapshotSequence < snapshot.match.lastSeq);
+
   return {
     matchId: snapshot.match.id,
     matchStatus: snapshot.match.status,
     snapshotSequence: snapshot.match.lastSeq,
+    contextVersion: snapshot.contextVersion ?? '2.0',
+    freshness: snapshot.freshness,
+    latestIsOutdated,
     latest,
     history,
     preview,
+    inningsOverview: snapshot.innings.map(inn => ({
+      inningsNumber: inn.inningsNumber,
+      battingTeam: inn.battingTeamName,
+      battingTeamShortName: inn.battingTeamShortName,
+      bowlingTeamShortName: inn.bowlingTeamShortName,
+      totalRuns: inn.totalRuns,
+      totalWickets: inn.totalWickets,
+      overs: inn.overs,
+      runRate: inn.runRate,
+      target: inn.target,
+      phase: inn.phase,
+      topScorer: inn.topScorers[0]
+        ? { name: inn.topScorers[0].name, runs: inn.topScorers[0].runs, balls: inn.topScorers[0].balls }
+        : null,
+      topBowler: inn.topWicketTakers[0]
+        ? {
+            name: inn.topWicketTakers[0].name,
+            wickets: inn.topWicketTakers[0].wickets,
+            runsConceded: inn.topWicketTakers[0].runsConceded,
+            overs: inn.topWicketTakers[0].overs,
+          }
+        : null,
+      milestones: inn.milestones ?? [],
+    })),
+    teamComparison: snapshot.teamComparison,
+    momentumSignals: snapshot.currentInnings?.momentumSignals ?? [],
+    battingHighlights: snapshot.currentInnings?.batters.slice(0, 6) ?? [],
+    bowlingHighlights: snapshot.currentInnings?.bowlers.slice(0, 6) ?? [],
     players: snapshot.squads.map(s => ({ id: s.id, name: s.fullName, teamId: s.teamId, role: s.playingRole })),
   };
 }

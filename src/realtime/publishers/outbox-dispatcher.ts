@@ -101,6 +101,33 @@ export class OutboxDispatcher {
             timestamp: String(record.payload.timestamp ?? new Date().toISOString()),
           });
         } else if (
+          record.eventType === 'analyst.insight.created' ||
+          record.eventType === 'analyst.insight.updated' ||
+          record.eventType === 'analyst.insight.stale'
+        ) {
+          const action =
+            record.eventType === 'analyst.insight.updated'
+              ? 'updated'
+              : record.eventType === 'analyst.insight.stale'
+                ? 'stale'
+                : 'created';
+          this.roomHub.broadcastNonBallEvent(record.matchId, {
+            type: 'analyst.insight.v1',
+            action,
+            matchId: publicMatchId,
+            analysisId: String(record.payload.analysisId ?? ''),
+            analysisType: String(record.payload.analysisType ?? 'live_analysis'),
+            title: String(record.payload.title ?? 'Match analysis'),
+            summary: String(record.payload.summary ?? ''),
+            importance: String(record.payload.importance ?? 'normal'),
+            snapshotSequence: Number(record.payload.snapshotSequence ?? record.sequence),
+            contextVersion: String(record.payload.contextVersion ?? '2.0'),
+            supersededIds: Array.isArray(record.payload.supersededIds)
+              ? record.payload.supersededIds.map(String)
+              : [],
+            timestamp: String(record.payload.timestamp ?? new Date().toISOString()),
+          });
+        } else if (
           record.eventType === 'innings.started' ||
           record.eventType === 'match.completed'
         ) {

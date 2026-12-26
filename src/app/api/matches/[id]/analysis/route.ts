@@ -4,6 +4,7 @@ import { consume } from '@/lib/rate-limiter';
 import { logger } from '@/lib/logger';
 import { AuthError, requireAuthenticatedUser } from '@/server/auth/jwt';
 import { jsonError, readJsonBody, verifyCsrfOrigin } from '@/server/http/response';
+import { AiExecutionError } from '@/ai/core/ai.errors';
 import { CricketIntelligenceError } from '@/ai/shared/intelligence/cricket-intelligence.service';
 import { analystRequestSchema, analystTypeSchema } from '@/ai/agents/cricket-analyst/schemas/analyst.schema';
 import {
@@ -14,6 +15,21 @@ import {
 /** Public, read-only persisted analysis & history (never triggers Gnani). */
 export async function GET(request: NextRequest, context: { params: { id: string } }) {
   try {
+    const ip =
+      request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+      request.headers.get('x-real-ip') ||
+      'unknown';
+    const rl = await consume('ai_analysis_read', ip);
+    if (rl.isLimited) {
+      return jsonError(
+        429,
+        'RATE_LIMIT_EXCEEDED',
+        'Too many analysis read requests. Please wait briefly.',
+        [],
+        { 'Retry-After': String(rl.retryAfter) }
+      );
+    }
+
     const rawType = request.nextUrl.searchParams.get('type');
     let parsedType: ReturnType<typeof analystTypeSchema.parse> | undefined;
     if (rawType) {
@@ -25,8 +41,15 @@ export async function GET(request: NextRequest, context: { params: { id: string 
     }
     const rawLimit = Number(request.nextUrl.searchParams.get('limit') ?? 15);
     const limit = Number.isInteger(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 50) : 15;
+    const rawInnings = request.nextUrl.searchParams.get('innings');
+    const inningsNumber =
+      rawInnings && /^[1-4]$/.test(rawInnings) ? Number(rawInnings) : undefined;
 
-    const data = await getMatchAnalysisHistory(context.params.id, { type: parsedType, limit });
+    const data = await getMatchAnalysisHistory(context.params.id, {
+      type: parsedType,
+      limit,
+      inningsNumber,
+    });
     return NextResponse.json(data, {
       status: 200,
       headers: { 'Cache-Control': 'no-store, max-age=0' },
@@ -85,6 +108,9 @@ export async function POST(request: NextRequest, context: { params: { id: string
     });
   } catch (error) {
     if (error instanceof AuthError) return jsonError(error.status, error.code, error.message);
+    if (error instanceof AiExecutionError) {
+      return jsonError(error.category === 'rate_limited' ? 429 : 409, 'CONFLICT', error.message);
+    }
     if (error instanceof CricketIntelligenceError) {
       return jsonError(error.status, error.code, error.message);
     }

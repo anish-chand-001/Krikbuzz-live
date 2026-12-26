@@ -176,6 +176,21 @@ export interface MomentumSignal {
   overNumber: number | null;
 }
 
+export interface MilestoneSignal {
+  type:
+    | 'batter_fifty'
+    | 'batter_hundred'
+    | 'bowler_three_for'
+    | 'bowler_five_for'
+    | 'partnership_fifty'
+    | 'partnership_hundred'
+    | 'team_milestone';
+  label: string;
+  entityName: string;
+  value: number;
+  inningsNumber: number;
+}
+
 export interface InningsIntelligence {
   id: string;
   inningsNumber: number;
@@ -219,6 +234,8 @@ export interface InningsIntelligence {
   lastCompletedOver: OverIntelligence | null;
   recentOver: OverIntelligence | null;
   recentDeliveries: IntelligenceDeliveryFact[];
+  allDeliveries?: IntelligenceDeliveryFact[];
+  milestones?: MilestoneSignal[];
   recentWickets: FallOfWicketIntelligence[];
   currentBatters: BatterIntelligence[];
   currentBowler: BowlerIntelligence | null;
@@ -316,6 +333,13 @@ export interface MatchIntelligenceSnapshot {
   }>;
   stateHash: string;
   capturedAt: string;
+  contextVersion?: string;
+  freshness?: {
+    ageMs: number;
+    staleAfterMs: number;
+    isStale: boolean;
+    source: 'db' | 'cache';
+  };
 }
 
 export interface HistoricalMatchSummary {

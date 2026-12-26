@@ -4,6 +4,7 @@ import { consume } from '@/lib/rate-limiter';
 import { logger } from '@/lib/logger';
 import { AuthError, requireAuthenticatedUser } from '@/server/auth/jwt';
 import { jsonError, readJsonBody, verifyCsrfOrigin } from '@/server/http/response';
+import { AiExecutionError } from '@/ai/core/ai.errors';
 import { CricketIntelligenceError } from '@/ai/shared/intelligence/cricket-intelligence.service';
 import { askRequestSchema } from '@/ai/agents/ask-the-match/schemas/ask.schema';
 import { AskConversationError, askTheMatch } from '@/ai/agents/ask-the-match/services/ask.service';
@@ -52,6 +53,9 @@ export async function POST(request: NextRequest, context: { params: { id: string
     });
   } catch (error) {
     if (error instanceof AuthError) return jsonError(error.status, error.code, error.message);
+    if (error instanceof AiExecutionError) {
+      return jsonError(error.category === 'rate_limited' ? 429 : 409, 'CONFLICT', error.message);
+    }
     if (error instanceof AskConversationError) {
       return jsonError(error.status, error.code, error.message);
     }

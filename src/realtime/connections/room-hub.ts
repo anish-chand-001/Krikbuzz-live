@@ -429,7 +429,7 @@ export class RoomHub {
   }
 
   /**
-   * Broadcast additive non-ball events (chat, match_status, leaderboard_updated)
+   * Broadcast additive non-ball events (chat, match_status, leaderboard_updated, analyst.insight.v1)
    * to all LIVE subscribers of a match room without advancing `lastSentSeq`.
    */
   public broadcastNonBallEvent(matchUuid: string, event: OutboundWsMessage): number {
@@ -438,6 +438,27 @@ export class RoomHub {
     let delivered = 0;
     for (const conn of Array.from(room)) {
       if (conn.state !== 'LIVE') continue;
+      if (this.sendSafe(conn, event)) delivered++;
+    }
+    return delivered;
+  }
+
+  /**
+   * Deliver private AI events (Ask the Match / Voice) ONLY to sockets authenticated
+   * as `targetUserId` in the specified match room. Never leaks to other fans.
+   */
+  public sendToUserInRoom(
+    matchUuid: string,
+    targetUserId: string,
+    event: OutboundWsMessage
+  ): number {
+    if (!targetUserId) return 0;
+    const room = this.rooms.get(matchUuid);
+    if (!room || room.size === 0) return 0;
+    let delivered = 0;
+    for (const conn of Array.from(room)) {
+      if (conn.state !== 'LIVE') continue;
+      if (conn.userId !== targetUserId) continue;
       if (this.sendSafe(conn, event)) delivered++;
     }
     return delivered;

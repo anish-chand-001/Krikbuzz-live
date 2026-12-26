@@ -17,6 +17,7 @@ import type {
   IntelligenceTeam,
   MatchIntelligenceSnapshot,
   MatchPhase,
+  MilestoneSignal,
   MomentumSignal,
   OverIntelligence,
   PartnershipIntelligence,
@@ -174,48 +175,52 @@ export function computeMomentumSignals(params: {
   const lastOver = overSummaries.at(-1) ?? null;
 
   // 1. Consecutive wickets (2+ wickets within last 6 legal balls)
-  const last6LegalWindow = deliveries.slice(-8);
+  const legalDeliveries = deliveries.filter(d => d.isLegal);
+  const window6LegalStart =
+    legalDeliveries.length > 0
+      ? legalDeliveries[Math.max(0, legalDeliveries.length - 6)].deliveryOrder
+      : 0;
+  const last6LegalWindow = deliveries.filter(d => d.deliveryOrder >= window6LegalStart);
   const recentWicketCount = last6LegalWindow.filter(d => d.wicket && d.wicket.dismissalType !== 'retired_hurt').length;
   if (recentWicketCount >= 2) {
     signals.push({
       type: 'consecutive_wickets',
       severity: 'high',
       title: 'Quick wickets cluster',
-      description: `${recentWicketCount} wickets fell in the last ${last6LegalWindow.length} deliveries, putting pressure on the batting side.`,
-      supportingStats: { wickets: recentWicketCount, deliveries: last6LegalWindow.length },
+      description: `${recentWicketCount} wickets fell in the last 6 legal balls, putting pressure on the batting side.`,
+      supportingStats: { wickets: recentWicketCount, legalBalls: last6LegalWindow.filter(d => d.isLegal).length },
       overNumber: lastOver?.overNumber ?? null,
     });
   }
 
-  // 2. Dot-ball pressure (4+ dots in last 6 deliveries)
-  const last6 = deliveries.slice(-6);
-  const dotsInLast6 = last6.filter(d => d.totalRuns === 0 && d.isLegal).length;
-  if (last6.length >= 6 && dotsInLast6 >= 4) {
+  // 2. Dot-ball pressure (4+ dots in last 6 legal balls)
+  const last6Legal = legalDeliveries.slice(-6);
+  const dotsInLast6 = last6Legal.filter(d => d.totalRuns === 0).length;
+  if (last6Legal.length >= 6 && dotsInLast6 >= 4) {
     signals.push({
       type: 'dot_ball_pressure',
       severity: dotsInLast6 >= 5 ? 'high' : 'medium',
       title: 'Dot-ball pressure',
-      description: `${dotsInLast6} dot balls in the last 6 deliveries have tightened scoring.`,
+      description: `${dotsInLast6} dot balls in the last 6 legal deliveries have tightened scoring.`,
       supportingStats: { dots: dotsInLast6, window: 6 },
       overNumber: lastOver?.overNumber ?? null,
     });
   }
 
-  // 3. Boundary burst (3+ boundaries in last 6 deliveries)
-  const boundariesLast6 = last6.filter(d => d.runsBatter >= 4).length;
+  // 3. Boundary burst (3+ boundaries in last 6 legal-ball span)
+  const boundariesLast6 = last6LegalWindow.filter(d => d.runsBatter >= 4).length;
   if (boundariesLast6 >= 3) {
     signals.push({
       type: 'boundary_burst',
       severity: 'high',
       title: 'Boundary burst',
-      description: `${boundariesLast6} boundaries struck across the last ${last6.length} deliveries.`,
-      supportingStats: { boundaries: boundariesLast6, window: last6.length },
+      description: `${boundariesLast6} boundaries struck across the last 6 legal balls.`,
+      supportingStats: { boundaries: boundariesLast6, window: last6LegalWindow.filter(d => d.isLegal).length },
       overNumber: lastOver?.overNumber ?? null,
     });
   }
 
   // 4. Scoring acceleration (last 12 legal balls vs prior innings rate)
-  const legalDeliveries = deliveries.filter(d => d.isLegal);
   if (legalDeliveries.length >= 24) {
     const recentStart = legalDeliveries[legalDeliveries.length - 12].deliveryOrder;
     const recentSlice = deliveries.filter(d => d.deliveryOrder >= recentStart);
@@ -272,8 +277,8 @@ export function computeMomentumSignals(params: {
     }
   }
 
-  // 7. Required run rate shift (chasing only, >= 1.5 RPO shift across last over)
-  if (target !== null && maxBalls !== null && lastOver && lastOver.legalBalls > 0) {
+  // 7. Required run rate shift (chasing only, >= 1.5 RPO shift across last over; skip when target already reached)
+  if (target !== null && totalRuns < target && maxBalls !== null && lastOver && lastOver.legalBalls > 0) {
     const firstOrderInOver = deliveries.find(d => d.overNumber === lastOver.overNumber)?.deliveryOrder;
     if (firstOrderInOver !== undefined) {
       const before = deliveries.filter(d => d.deliveryOrder < firstOrderInOver);
@@ -476,9 +481,86 @@ export function buildInningsIntelligence(params: {
   });
 
   const currentBowler = bowlers.find(b => b.isCurrentBowler) ?? null;
+  const squadBowlerSet = new Set(params.squadBowlerIds ?? []);
   const nextOverCandidates = bowlers
     .filter(b => b.playerId !== currentBowler?.playerId)
-    .sort((a, b) => a.legalBalls - b.legalBalls);
+    .sort((a, b) => {
+      const aInSquad = squadBowlerSet.has(a.playerId) ? 0 : 1;
+      const bInSquad = squadBowlerSet.has(b.playerId) ? 0 : 1;
+      return aInSquad - bInSquad || a.legalBalls - b.legalBalls;
+    });
+
+  // Deterministic milestone detection
+  const milestones: MilestoneSignal[] = [];
+  for (const bat of batters) {
+    if (bat.runs >= 100) {
+      milestones.push({
+        type: 'batter_hundred',
+        label: `${bat.name} century (${bat.runs}*)`.replace('*', bat.isOut ? '' : '*'),
+        entityName: bat.name,
+        value: bat.runs,
+        inningsNumber: params.inningsNumber,
+      });
+    } else if (bat.runs >= 50) {
+      milestones.push({
+        type: 'batter_fifty',
+        label: `${bat.name} half-century (${bat.runs}${bat.isOut ? '' : '*'})`,
+        entityName: bat.name,
+        value: bat.runs,
+        inningsNumber: params.inningsNumber,
+      });
+    }
+  }
+  for (const bw of bowlers) {
+    if (bw.wickets >= 5) {
+      milestones.push({
+        type: 'bowler_five_for',
+        label: `${bw.name} 5-wicket haul (${bw.wickets}/${bw.runsConceded})`,
+        entityName: bw.name,
+        value: bw.wickets,
+        inningsNumber: params.inningsNumber,
+      });
+    } else if (bw.wickets >= 3) {
+      milestones.push({
+        type: 'bowler_three_for',
+        label: `${bw.name} ${bw.wickets}-wicket spell (${bw.wickets}/${bw.runsConceded})`,
+        entityName: bw.name,
+        value: bw.wickets,
+        inningsNumber: params.inningsNumber,
+      });
+    }
+  }
+  for (const p of partnerships) {
+    if (p.runs >= 100) {
+      milestones.push({
+        type: 'partnership_hundred',
+        label: `${p.batter1Name} & ${p.batter2Name} 100+ stand (${p.runs})`,
+        entityName: `${p.batter1Name} & ${p.batter2Name}`,
+        value: p.runs,
+        inningsNumber: params.inningsNumber,
+      });
+    } else if (p.runs >= 50) {
+      milestones.push({
+        type: 'partnership_fifty',
+        label: `${p.batter1Name} & ${p.batter2Name} 50+ stand (${p.runs})`,
+        entityName: `${p.batter1Name} & ${p.batter2Name}`,
+        value: p.runs,
+        inningsNumber: params.inningsNumber,
+      });
+    }
+  }
+  for (const threshold of [200, 150, 100, 50]) {
+    if (derived.totalRuns >= threshold) {
+      milestones.push({
+        type: 'team_milestone',
+        label: `${params.battingTeam.shortName} passed ${threshold} (${derived.totalRuns}/${derived.totalWickets})`,
+        entityName: params.battingTeam.name,
+        value: threshold,
+        inningsNumber: params.inningsNumber,
+      });
+      break;
+    }
+  }
 
   return {
     id: params.id,
@@ -516,6 +598,8 @@ export function buildInningsIntelligence(params: {
     lastCompletedOver,
     recentOver,
     recentDeliveries: ordered.slice(-12),
+    allDeliveries: ordered,
+    milestones,
     recentWickets: fallOfWickets.slice(-5).reverse(),
     currentBatters: batters.filter(b => b.isAtCrease),
     currentBowler,
@@ -647,8 +731,9 @@ export function computePlayerComparison(
 
   let headToHead: BatterVsBowlerStats | null = null;
   for (const inn of snapshot.innings) {
-    headToHead = computeBatterVsBowler(inn.recentDeliveries, a.playerId, b.playerId)
-      ?? computeBatterVsBowler(inn.recentDeliveries, b.playerId, a.playerId)
+    const pool = inn.allDeliveries ?? inn.recentDeliveries;
+    headToHead = computeBatterVsBowler(pool, a.playerId, b.playerId)
+      ?? computeBatterVsBowler(pool, b.playerId, a.playerId)
       ?? headToHead;
   }
 

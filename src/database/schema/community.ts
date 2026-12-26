@@ -252,6 +252,11 @@ export const aiMatchAnalyses = pgTable(
     model: varchar('model', { length: 120 }).notNull(),
     promptVersion: varchar('prompt_version', { length: 60 }).notNull().default('analyst.v1'),
     accountLabel: varchar('account_label', { length: 24 }).notNull().default('primary'),
+    contextVersion: varchar('context_version', { length: 24 }).notNull().default('2.0'),
+    sequenceStart: integer('sequence_start'),
+    sequenceEnd: integer('sequence_end'),
+    isStale: integer('is_stale').notNull().default(0),
+    supersededById: uuid('superseded_by_id'),
     latencyMs: integer('latency_ms'),
     inputTokens: integer('input_tokens'),
     outputTokens: integer('output_tokens'),
@@ -277,6 +282,11 @@ export const aiMatchAnalyses = pgTable(
     ),
     matchSeqIdx: index('ai_match_analyses_match_seq_idx').on(t.matchId, t.snapshotSequence),
     seqNonNeg: check('ai_match_analyses_seq_non_neg', sql`${t.snapshotSequence} >= 0`),
+    staleValid: check('ai_match_analyses_is_stale_valid', sql`${t.isStale} IN (0, 1)`),
+    telemetryNonNeg: check(
+      'ai_match_analyses_telemetry_non_neg',
+      sql`(${t.latencyMs} IS NULL OR ${t.latencyMs} >= 0) AND (${t.inputTokens} IS NULL OR ${t.inputTokens} >= 0) AND (${t.outputTokens} IS NULL OR ${t.outputTokens} >= 0)`
+    ),
     importanceValid: check(
       'ai_match_analyses_importance_valid',
       sql`${t.importance} IN ('low', 'normal', 'high')`
@@ -306,6 +316,7 @@ export const aiAskConversations = pgTable(
       .default({}),
     messageCount: integer('message_count').notNull().default(0),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -378,6 +389,93 @@ export const aiAskMessages = pgTable(
       'ai_ask_messages_seq_non_neg',
       sql`${t.snapshotSequence} IS NULL OR ${t.snapshotSequence} >= 0`
     ),
+    telemetryNonNeg: check(
+      'ai_ask_messages_telemetry_non_neg',
+      sql`(${t.latencyMs} IS NULL OR ${t.latencyMs} >= 0) AND (${t.inputTokens} IS NULL OR ${t.inputTokens} >= 0) AND (${t.outputTokens} IS NULL OR ${t.outputTokens} >= 0)`
+    ),
+  })
+);
+
+/**
+ * Metadata-only persistence for AI Voice Agent interactions.
+ * Raw user audio is NEVER persisted in PostgreSQL to protect privacy and storage.
+ */
+export const aiVoiceInteractions = pgTable(
+  'ai_voice_interactions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    matchId: uuid('match_id')
+      .notNull()
+      .references(() => matches.id, { onDelete: 'restrict' }),
+    cycleId: uuid('cycle_id').notNull(),
+    conversationId: uuid('conversation_id').references(() => aiAskConversations.id, {
+      onDelete: 'restrict',
+    }),
+    askMessageId: uuid('ask_message_id').references(() => aiAskMessages.id, {
+      onDelete: 'restrict',
+    }),
+    status: varchar('status', { length: 32 }).notNull().default('pending'),
+    inputSource: varchar('input_source', { length: 24 }).notNull().default('audio'),
+    audioMimeType: varchar('audio_mime_type', { length: 64 }),
+    audioBytes: integer('audio_bytes'),
+    audioDurationMs: integer('audio_duration_ms'),
+    transcript: text('transcript'),
+    editedTranscript: text('edited_transcript'),
+    detectedLanguageCode: varchar('detected_language_code', { length: 24 }),
+    preferredLanguage: varchar('preferred_language', { length: 32 }).default('auto'),
+    answerText: text('answer_text'),
+    responseStyle: varchar('response_style', { length: 32 }),
+    intent: varchar('intent', { length: 48 }),
+    snapshotSequence: integer('snapshot_sequence'),
+    sttProvider: varchar('stt_provider', { length: 40 }),
+    sttModel: varchar('stt_model', { length: 80 }),
+    sttLatencyMs: integer('stt_latency_ms'),
+    sttStatus: varchar('stt_status', { length: 32 }).notNull().default('pending'),
+    ttsProvider: varchar('tts_provider', { length: 40 }),
+    ttsModel: varchar('tts_model', { length: 80 }),
+    ttsVoice: varchar('tts_voice', { length: 64 }),
+    ttsLanguage: varchar('tts_language', { length: 24 }),
+    ttsContainer: varchar('tts_container', { length: 16 }),
+    ttsLatencyMs: integer('tts_latency_ms'),
+    ttsAudioBytes: integer('tts_audio_bytes'),
+    ttsStatus: varchar('tts_status', { length: 32 }).notNull().default('pending'),
+    errorCode: varchar('error_code', { length: 64 }),
+    errorMessage: varchar('error_message', { length: 240 }),
+    idempotencyKey: varchar('idempotency_key', { length: 120 }),
+    cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  t => ({
+    cycleMatchFk: foreignKey({
+      name: 'ai_voice_interactions_cycle_match_fk',
+      columns: [t.cycleId, t.matchId],
+      foreignColumns: [matchCycles.id, matchCycles.matchId],
+    }).onDelete('restrict'),
+    userIdempotencyUnique: unique('ai_voice_interactions_user_idemp_unique').on(
+      t.userId,
+      t.idempotencyKey
+    ),
+    userMatchCreatedIdx: index('ai_voice_interactions_user_match_created_idx').on(
+      t.userId,
+      t.matchId,
+      t.createdAt
+    ),
+    statusValid: check(
+      'ai_voice_interactions_status_valid',
+      sql`${t.status} IN ('pending', 'transcribing', 'thinking', 'synthesizing', 'completed', 'partial_text_only', 'failed', 'cancelled')`
+    ),
+    sourceValid: check(
+      'ai_voice_interactions_source_valid',
+      sql`${t.inputSource} IN ('audio', 'transcript_edit')`
+    ),
+    audioSizesNonNeg: check(
+      'ai_voice_interactions_sizes_non_neg',
+      sql`(${t.audioBytes} IS NULL OR ${t.audioBytes} >= 0) AND (${t.audioDurationMs} IS NULL OR ${t.audioDurationMs} >= 0) AND (${t.ttsAudioBytes} IS NULL OR ${t.ttsAudioBytes} >= 0) AND (${t.sttLatencyMs} IS NULL OR ${t.sttLatencyMs} >= 0) AND (${t.ttsLatencyMs} IS NULL OR ${t.ttsLatencyMs} >= 0) AND (${t.snapshotSequence} IS NULL OR ${t.snapshotSequence} >= 0)`
+    ),
   })
 );
 
@@ -390,3 +488,4 @@ export type AiUsageRecord = typeof aiUsageRecords.$inferSelect;
 export type AiMatchAnalysis = typeof aiMatchAnalyses.$inferSelect;
 export type AiAskConversation = typeof aiAskConversations.$inferSelect;
 export type AiAskMessage = typeof aiAskMessages.$inferSelect;
+export type AiVoiceInteraction = typeof aiVoiceInteractions.$inferSelect;

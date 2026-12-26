@@ -16,7 +16,7 @@ export class GnaniProvider implements TextGenerationProvider {
         requestId: request.requestId,
         reasoningEffort: request.reasoningEffort,
         responseFormat: request.responseFormat,
-      }, { config: { ...getGnaniConfigFromEnv(), timeoutMs: request.timeoutMs ?? getGnaniConfigFromEnv().timeoutMs, maxRetries: 0 } });
+      }, { config: { ...getGnaniConfigFromEnv(), timeoutMs: request.timeoutMs ?? getGnaniConfigFromEnv().timeoutMs, maxRetries: 1 } });
       return {
         text: result.text,
         provider: result.diagnostics.provider,

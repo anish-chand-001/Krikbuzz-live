@@ -58,15 +58,37 @@ export function AiAnalystPanel({
   matchId,
   isAuthenticated,
   liveSeq,
+  realtimeRevision = 0,
 }: {
   matchId: string;
   isAuthenticated: boolean;
   liveSeq: number;
+  realtimeRevision?: number;
 }) {
   const [selectedType, setSelectedType] = useState<AnalysisType>('live_analysis');
+  const [selectedInnings, setSelectedInnings] = useState<number | undefined>(undefined);
   const [active, setActive] = useState<AnalysisRecord | null>(null);
   const [history, setHistory] = useState<AnalysisRecord[]>([]);
   const [players, setPlayers] = useState<MatchPlayerOption[]>([]);
+  const [inningsOverview, setInningsOverview] = useState<
+    Array<{
+      inningsNumber: number;
+      battingTeam: string;
+      battingTeamShortName: string;
+      totalRuns: number;
+      totalWickets: number;
+      overs: string;
+      runRate: number | null;
+      phase: string;
+    }>
+  >([]);
+  const [battingHighlights, setBattingHighlights] = useState<
+    Array<{ playerId: string; name: string; runs: number; balls: number; fours: number; sixes: number; strikeRate: number | null }>
+  >([]);
+  const [bowlingHighlights, setBowlingHighlights] = useState<
+    Array<{ playerId: string; name: string; overs: string; runsConceded: number; wickets: number; economy: number | null; dotBallPct: number | null }>
+  >([]);
+  const [latestIsOutdated, setLatestIsOutdated] = useState(false);
   const [playerA, setPlayerA] = useState('');
   const [playerB, setPlayerB] = useState('');
   const [loading, setLoading] = useState(true);
@@ -74,12 +96,14 @@ export function AiAnalystPanel({
   const [error, setError] = useState<string | null>(null);
 
   const loadAnalysis = useCallback(
-    async (type: AnalysisType) => {
+    async (type: AnalysisType, inningsNum?: number) => {
       setLoading(true);
       setError(null);
       try {
+        const params = new URLSearchParams({ type, limit: '10' });
+        if (inningsNum) params.set('innings', String(inningsNum));
         const res = await fetch(
-          `/api/matches/${encodeURIComponent(matchId)}/analysis?type=${encodeURIComponent(type)}&limit=10`,
+          `/api/matches/${encodeURIComponent(matchId)}/analysis?${params.toString()}`,
           { cache: 'no-store' }
         );
         if (!res.ok) {
@@ -89,6 +113,10 @@ export function AiAnalystPanel({
         const data = await res.json();
         setActive((data.latest ?? data.preview ?? null) as AnalysisRecord | null);
         setHistory(Array.isArray(data.history) ? (data.history as AnalysisRecord[]) : []);
+        setLatestIsOutdated(Boolean(data.latestIsOutdated));
+        setInningsOverview(Array.isArray(data.inningsOverview) ? data.inningsOverview : []);
+        setBattingHighlights(Array.isArray(data.battingHighlights) ? data.battingHighlights : []);
+        setBowlingHighlights(Array.isArray(data.bowlingHighlights) ? data.bowlingHighlights : []);
         const opts = Array.isArray(data.players) ? (data.players as MatchPlayerOption[]) : [];
         setPlayers(opts);
         if (opts.length >= 2) {
@@ -105,8 +133,8 @@ export function AiAnalystPanel({
   );
 
   useEffect(() => {
-    void loadAnalysis(selectedType);
-  }, [loadAnalysis, selectedType]);
+    void loadAnalysis(selectedType, selectedInnings);
+  }, [loadAnalysis, selectedType, selectedInnings, realtimeRevision]);
 
   const handleGenerate = async () => {
     if (!isAuthenticated) return;
@@ -297,6 +325,11 @@ export function AiAnalystPanel({
                 <Clock className="h-3.5 w-3.5" aria-hidden="true" />
                 Snapshot seq #{active.snapshotSequence}
               </span>
+              {latestIsOutdated ? (
+                <span className="rounded bg-kb-warning-bg px-1.5 py-0.5 font-semibold text-kb-warning">
+                  Older snapshot · live #{liveSeq}
+                </span>
+              ) : null}
               {active.createdAt ? (
                 <time dateTime={active.createdAt}>
                   Updated {new Date(active.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
@@ -305,6 +338,92 @@ export function AiAnalystPanel({
               {active.cached ? <span>Cached for current match state</span> : null}
             </div>
           </article>
+
+          {inningsOverview.length > 0 ? (
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {inningsOverview.map(inn => (
+                <button
+                  key={inn.inningsNumber}
+                  type="button"
+                  onClick={() => setSelectedInnings(selectedInnings === inn.inningsNumber ? undefined : inn.inningsNumber)}
+                  className={cn(
+                    'flex cursor-pointer items-center justify-between rounded-lg border px-3 py-2 text-left text-xs transition-colors',
+                    selectedInnings === inn.inningsNumber
+                      ? 'border-kb-primary bg-kb-live-bg'
+                      : 'border-kb-border bg-kb-elevated/40 hover:border-kb-border-strong'
+                  )}
+                >
+                  <div>
+                    <p className="font-semibold text-kb-fg">
+                      Innings {inn.inningsNumber} · {inn.battingTeamShortName}
+                    </p>
+                    <p className="text-[11px] text-kb-fg-muted">
+                      {inn.phase} phase · CRR {inn.runRate !== null ? inn.runRate.toFixed(2) : '—'}
+                    </p>
+                  </div>
+                  <span className="font-mono text-sm font-bold tabular-nums text-kb-fg">
+                    {inn.totalRuns}/{inn.totalWickets}{' '}
+                    <span className="text-[11px] font-normal text-kb-fg-muted">({inn.overs})</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          ) : null}
+
+          {battingHighlights.length > 0 || bowlingHighlights.length > 0 ? (
+            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+              {battingHighlights.length > 0 ? (
+                <div className="overflow-x-auto rounded-lg border border-kb-border bg-kb-elevated/30">
+                  <table className="w-full text-left text-xs">
+                    <caption className="sr-only">Batting analysis highlights</caption>
+                    <thead className="bg-kb-elevated text-[10px] uppercase tracking-wide text-kb-fg-muted">
+                      <tr>
+                        <th scope="col" className="px-2.5 py-2 font-semibold">Batter</th>
+                        <th scope="col" className="px-2 py-2 text-right font-semibold">R(B)</th>
+                        <th scope="col" className="px-2 py-2 text-right font-semibold">4s/6s</th>
+                        <th scope="col" className="px-2.5 py-2 text-right font-semibold">SR</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {battingHighlights.slice(0, 4).map(b => (
+                        <tr key={b.playerId} className="border-t border-kb-border/60">
+                          <td className="px-2.5 py-1.5 font-medium text-kb-fg">{b.name}</td>
+                          <td className="px-2 py-1.5 text-right tabular-nums text-kb-fg">{b.runs}({b.balls})</td>
+                          <td className="px-2 py-1.5 text-right tabular-nums text-kb-fg-secondary">{b.fours}/{b.sixes}</td>
+                          <td className="px-2.5 py-1.5 text-right tabular-nums text-kb-fg-secondary">{b.strikeRate !== null ? b.strikeRate.toFixed(1) : '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : null}
+              {bowlingHighlights.length > 0 ? (
+                <div className="overflow-x-auto rounded-lg border border-kb-border bg-kb-elevated/30">
+                  <table className="w-full text-left text-xs">
+                    <caption className="sr-only">Bowling analysis highlights</caption>
+                    <thead className="bg-kb-elevated text-[10px] uppercase tracking-wide text-kb-fg-muted">
+                      <tr>
+                        <th scope="col" className="px-2.5 py-2 font-semibold">Bowler</th>
+                        <th scope="col" className="px-2 py-2 text-right font-semibold">W/R</th>
+                        <th scope="col" className="px-2 py-2 text-right font-semibold">Ov</th>
+                        <th scope="col" className="px-2.5 py-2 text-right font-semibold">Econ</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {bowlingHighlights.slice(0, 4).map(bw => (
+                        <tr key={bw.playerId} className="border-t border-kb-border/60">
+                          <td className="px-2.5 py-1.5 font-medium text-kb-fg">{bw.name}</td>
+                          <td className="px-2 py-1.5 text-right tabular-nums text-kb-fg">{bw.wickets}/{bw.runsConceded}</td>
+                          <td className="px-2 py-1.5 text-right tabular-nums text-kb-fg-secondary">{bw.overs}</td>
+                          <td className="px-2.5 py-1.5 text-right tabular-nums text-kb-fg-secondary">{bw.economy !== null ? bw.economy.toFixed(2) : '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
 
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             {active.insights.map((insight, idx) => (

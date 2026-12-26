@@ -11,9 +11,13 @@ import type { AnalystInsight, AnalystLlmOutput, AnalystType } from '../schemas/a
 export function buildDeterministicAnalysis(
   snapshot: MatchIntelligenceSnapshot,
   type: AnalystType,
-  playerIds?: string[]
+  playerIds?: string[],
+  inningsNumber?: number
 ): AnalystLlmOutput {
-  const inn = snapshot.currentInnings;
+  const inn =
+    (inningsNumber
+      ? snapshot.innings.find(i => i.inningsNumber === inningsNumber)
+      : undefined) ?? snapshot.currentInnings;
   const insights: AnalystInsight[] = [];
 
   // Pre-match / no deliveries yet
@@ -193,10 +197,24 @@ export function buildDeterministicAnalysis(
     inn.target !== null && inn.runsRemaining !== null && inn.ballsRemaining !== null
       ? ` Target ${inn.target}; ${inn.runsRemaining} runs needed from ${inn.ballsRemaining} legal balls (RRR ${inn.requiredRunRate ?? 'unavailable'}).`
       : '';
+  const firstInningsRecap =
+    (type === 'match_summary' || type === 'post_match') &&
+    snapshot.innings.length >= 2 &&
+    inn.inningsNumber >= 2
+      ? ` ${snapshot.innings[0].battingTeamShortName} posted ${snapshot.innings[0].totalRuns}/${snapshot.innings[0].totalWickets} (${snapshot.innings[0].overs} ov) first.`
+      : '';
+  const venueNote =
+    (type === 'match_summary' || type === 'post_match') && snapshot.match.venue
+      ? ` Venue: ${snapshot.match.venue.name}.`
+      : '';
+  const tossNote =
+    (type === 'match_summary' || type === 'post_match') && snapshot.match.toss
+      ? ` Toss: ${snapshot.match.toss.winnerTeamName} chose to ${snapshot.match.toss.decision}.`
+      : '';
   const summary =
     type === 'post_match' && snapshot.match.result
-      ? `${snapshot.match.result.resultDescription}. ${inn.battingTeamShortName} finished at ${inn.totalRuns}/${inn.totalWickets} (${inn.overs} overs, CRR ${inn.runRate ?? 'unavailable'}).`
-      : `${inn.battingTeamName} are ${inn.totalRuns}/${inn.totalWickets} after ${inn.overs} overs (${inn.phase} phase, CRR ${inn.runRate ?? 'unavailable'}).${chasePart}`;
+      ? `${snapshot.match.result.resultDescription}.${firstInningsRecap} ${inn.battingTeamShortName} finished at ${inn.totalRuns}/${inn.totalWickets} (${inn.overs} overs, CRR ${inn.runRate ?? 'unavailable'}).${tossNote}${venueNote}`
+      : `${inn.battingTeamName} are ${inn.totalRuns}/${inn.totalWickets} after ${inn.overs} overs (${inn.phase} phase, CRR ${inn.runRate ?? 'unavailable'}).${chasePart}${firstInningsRecap}`;
 
   // Insight 1: Match State
   insights.push({

@@ -9,11 +9,12 @@ import { normalizeMultilingualQuery } from '@/ai/shared/language/normalize';
 import type { LanguagePreference } from '@/ai/shared/language/types';
 import { extractPlayersFromText, extractTeamsFromText } from '@/ai/shared/intelligence/resolver';
 import type { MatchIntelligenceSnapshot } from '@/ai/shared/intelligence/types';
+import { parseHypotheticalScenario } from '@/ai/shared/intelligence/scenario';
 import { detectPromptInjection, sanitizeUntrustedUserText } from '@/ai/shared/reliability/prompt-guard';
 import type { AskIntent, ClassifiedIntent, ConversationEntityContext } from '../schemas/ask.schema';
 
 const FOLLOW_UP_PRONOUN_RE =
-  /\b(?:uska|uski|uske|iska|iski|iske|unka|unki|unke|his|her|their|he|she|same\s+player|that\s+batter|that\s+bowler|aur|and\s+what\s+about|what\s+about\s+him|batao\s+aur)\b/i;
+  /\b(?:uska|uski|uske|iska|iski|iske|unka|unki|unke|his|her|their|he|she|same\s+player|that\s+batter|that\s+bowler|and\s+what\s+about|what\s+about\s+him|batao\s+aur|aur\s+(?:uska|uski|uske|kitni|kitne|batao|strike))\b/i;
 
 const EXTERNAL_HISTORY_RE =
   /\b(?:2023|2019|2015|2011|2007|world\s*cup|ipl|champion|ashes|test\s+series|career|all[- ]time|overall\s+career|lifetime)\b/i;
@@ -50,6 +51,7 @@ const DETERMINISTIC_ONLY_INTENTS = new Set<AskIntent>([
   'RECENT_WICKETS',
   'PARTNERSHIP',
   'HISTORICAL_MATCH',
+  'HYPOTHETICAL_SCENARIO',
   'GREETING',
   'OUT_OF_SCOPE_HISTORY',
   'CLARIFICATION_REQUIRED',
@@ -223,6 +225,11 @@ export function classifyAskIntent(params: {
     /\b(?:win\s+probabilit|chances?\s+of\s+winning|who\s+will\s+win|better\s+chance\s+of\s+winning|jeet\s+sakti|jeet\s+sakta|jeetne\s+ke\s+chance|chances?\s+zyada|kaun\s+jeetega|kaun\s+jeete)\b/i.test(text)
   ) {
     return base('TEAM_WIN_PROBABILITY', 0.9);
+  }
+
+  // 7b. Hypothetical "what-if" scenario ("Agar next over mein 15 runs aaye toh required run rate kya hoga?")
+  if (parseHypotheticalScenario(sanitized) || parseHypotheticalScenario(text)) {
+    return base('HYPOTHETICAL_SCENARIO', 0.96);
   }
 
   // 8. Required run rate / runs per over to win (handles English, Devanagari, Romanized Hindi & noisy inputs!)

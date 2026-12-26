@@ -106,11 +106,38 @@ export interface OutboundCommentaryEvent {
   timestamp: string;
 }
 
+export interface OutboundAnalystInsightEvent {
+  type: 'analyst.insight.v1';
+  action: 'created' | 'updated' | 'stale';
+  matchId: string;
+  analysisId: string;
+  analysisType: string;
+  title: string;
+  summary: string;
+  importance: string;
+  snapshotSequence: number;
+  contextVersion: string;
+  supersededIds: string[];
+  timestamp: string;
+}
+
+export interface OutboundPrivateUserEvent {
+  type:
+    | 'ask_match.message.completed'
+    | 'voice.transcription.completed'
+    | 'voice.response.completed'
+    | 'voice.response.failed';
+  matchId: string;
+  payload: Record<string, unknown>;
+}
+
 export type OutboundWsMessage =
   | OutboundBallEvent
   | OutboundChatEvent
   | OutboundLeaderboardUpdatedEvent
   | OutboundCommentaryEvent
+  | OutboundAnalystInsightEvent
+  | OutboundPrivateUserEvent
   | OutboundCycleStartedEvent
   | OutboundMatchStatusEvent
   | OutboundPongEvent

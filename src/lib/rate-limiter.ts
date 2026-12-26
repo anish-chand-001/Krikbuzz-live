@@ -34,7 +34,10 @@ const RATE_LIMIT_CONFIGS: Record<string, { prefix: string; points: number; durat
   simulate: { prefix: 'rl_simulate', points: 30, duration: 60 },
   ai_test: { prefix: 'rl_ai_test', points: 10, duration: 60 },
   ai_analyst: { prefix: 'rl_ai_analyst', points: 12, duration: 60 },
+  ai_analysis_read: { prefix: 'rl_ai_analysis_read', points: 60, duration: 60 },
   ai_ask: { prefix: 'rl_ai_ask', points: 20, duration: 60 },
+  ai_voice_user: { prefix: 'rl_ai_voice_user', points: 12, duration: 60 },
+  ai_voice_ip: { prefix: 'rl_ai_voice_ip', points: 20, duration: 60 },
   api: { prefix: 'rl_api', points: 100, duration: 60 },
   password_reset: { prefix: 'rl_pwreset', points: 3, duration: 3600 },
 };

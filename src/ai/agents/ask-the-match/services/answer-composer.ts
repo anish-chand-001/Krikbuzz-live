@@ -5,6 +5,10 @@
  */
 
 import { computePlayerComparison, computeTopScorers, computeTopWicketTakers } from '@/ai/shared/intelligence/analytics';
+import {
+  computeHypotheticalScenario,
+  parseHypotheticalScenario,
+} from '@/ai/shared/intelligence/scenario';
 import type {
   BatterIntelligence,
   BowlerIntelligence,
@@ -846,10 +850,94 @@ export function composeDeterministicAnswer(params: {
           suggestedFollowUps: followUps,
         };
       }
+      const warn = cmp.sampleSizeWarning ? ` (${cmp.sampleSizeWarning})` : '';
+      const localizedCmp =
+        cmp.kind === 'batting' && cmp.playerA.batting && cmp.playerB.batting
+          ? pick(style, {
+              english: `${cmp.summary}${cmp.sampleSizeWarning ? ` ${cmp.sampleSizeWarning}` : ''}`,
+              romanized_hindi: `${cmp.playerA.name}: ${cmp.playerA.batting.runs} runs (${cmp.playerA.batting.balls} balls, SR ${cmp.playerA.batting.strikeRate ?? 'N/A'}) vs ${cmp.playerB.name}: ${cmp.playerB.batting.runs} runs (${cmp.playerB.batting.balls} balls, SR ${cmp.playerB.batting.strikeRate ?? 'N/A'}).${warn}`,
+              hinglish: `${cmp.playerA.name}: ${cmp.playerA.batting.runs}(${cmp.playerA.batting.balls}), SR ${cmp.playerA.batting.strikeRate ?? 'N/A'} vs ${cmp.playerB.name}: ${cmp.playerB.batting.runs}(${cmp.playerB.batting.balls}), SR ${cmp.playerB.batting.strikeRate ?? 'N/A'}.${warn}`,
+              devanagari_hindi: `${cmp.playerA.name}: ${cmp.playerA.batting.runs} रन (${cmp.playerA.batting.balls} गेंद, SR ${cmp.playerA.batting.strikeRate ?? 'उपलब्ध नहीं'}) बनाम ${cmp.playerB.name}: ${cmp.playerB.batting.runs} रन (${cmp.playerB.batting.balls} गेंद, SR ${cmp.playerB.batting.strikeRate ?? 'उपलब्ध नहीं'})।`,
+            })
+          : cmp.kind === 'bowling' && cmp.playerA.bowling && cmp.playerB.bowling
+            ? pick(style, {
+                english: `${cmp.summary}${cmp.sampleSizeWarning ? ` ${cmp.sampleSizeWarning}` : ''}`,
+                romanized_hindi: `${cmp.playerA.name}: ${cmp.playerA.bowling.wickets}/${cmp.playerA.bowling.runsConceded} (${cmp.playerA.bowling.overs} ov, Econ ${cmp.playerA.bowling.economy ?? 'N/A'}) vs ${cmp.playerB.name}: ${cmp.playerB.bowling.wickets}/${cmp.playerB.bowling.runsConceded} (${cmp.playerB.bowling.overs} ov, Econ ${cmp.playerB.bowling.economy ?? 'N/A'}).${warn}`,
+                hinglish: `${cmp.playerA.name}: ${cmp.playerA.bowling.wickets}/${cmp.playerA.bowling.runsConceded} (${cmp.playerA.bowling.overs} ov, Econ ${cmp.playerA.bowling.economy ?? 'N/A'}) vs ${cmp.playerB.name}: ${cmp.playerB.bowling.wickets}/${cmp.playerB.bowling.runsConceded} (${cmp.playerB.bowling.overs} ov, Econ ${cmp.playerB.bowling.economy ?? 'N/A'}).${warn}`,
+                devanagari_hindi: `${cmp.playerA.name}: ${cmp.playerA.bowling.wickets}/${cmp.playerA.bowling.runsConceded} (${cmp.playerA.bowling.overs} ओवर, इकॉनमी ${cmp.playerA.bowling.economy ?? 'उपलब्ध नहीं'}) बनाम ${cmp.playerB.name}: ${cmp.playerB.bowling.wickets}/${cmp.playerB.bowling.runsConceded} (${cmp.playerB.bowling.overs} ओवर, इकॉनमी ${cmp.playerB.bowling.economy ?? 'उपलब्ध नहीं'})।`,
+              })
+            : pick(style, {
+                english: cmp.summary,
+                romanized_hindi: `${cmp.playerA.name} aur ${cmp.playerB.name} ne abhi tak alag roles mein perform kiya hai.`,
+                hinglish: `${cmp.playerA.name} aur ${cmp.playerB.name} ke roles abhi different hain.`,
+                devanagari_hindi: `${cmp.playerA.name} और ${cmp.playerB.name} ने अब तक अलग भूमिकाओं में प्रदर्शन किया है।`,
+              });
       return {
-        answer: `${cmp.summary}${cmp.sampleSizeWarning ? ` ${cmp.sampleSizeWarning}` : ''}`,
-        facts: { comparison: cmp.summary, sampleSizeWarning: cmp.sampleSizeWarning },
+        answer: localizedCmp,
+        facts: { comparison: cmp.summary, headToHead: cmp.headToHead, sampleSizeWarning: cmp.sampleSizeWarning },
         citedEntities: [cmp.playerA.name, cmp.playerB.name],
+        suggestedFollowUps: followUps,
+      };
+    }
+
+    case 'HYPOTHETICAL_SCENARIO': {
+      const parsed =
+        parseHypotheticalScenario(classified.originalText) ??
+        parseHypotheticalScenario(classified.canonicalHintText);
+      if (!parsed) {
+        return {
+          answer: pick(style, {
+            english: 'Please specify the runs and overs/balls for the hypothetical scenario (for example: "If they score 15 runs in the next over, what will RRR be?").',
+            romanized_hindi: 'Hypothetical scenario ke liye runs aur overs/balls batayein (jaise: "Agar next over mein 15 runs aaye toh RRR kya hoga?").',
+            hinglish: 'What-if calculation ke liye runs aur overs/balls batayein (e.g. "Agar next over mein 15 runs aaye toh RRR kya hoga?").',
+            devanagari_hindi: 'काल्पनिक परिदृश्य के लिए रन और ओवर/गेंद बताएं (जैसे: "अगर अगले ओवर में 15 रन आए तो ज़रूरी रन रेट क्या होगा?")।',
+          }),
+          facts: { isHypothetical: true, available: false },
+          citedEntities: [],
+          suggestedFollowUps: followUps,
+        };
+      }
+      const sim = computeHypotheticalScenario(snapshot, parsed);
+      if (!sim.available) {
+        return {
+          answer: pick(style, {
+            english: 'Hypothetical calculation is unavailable because no innings is active yet.',
+            romanized_hindi: 'Abhi koi innings active nahi hai, isliye hypothetical calculation nahi ho sakta.',
+            hinglish: 'Active innings nahi hone ke kaaran hypothetical calculation available nahi hai.',
+            devanagari_hindi: 'अभी कोई पारी सक्रिय नहीं है, इसलिए काल्पनिक गणना उपलब्ध नहीं है।',
+          }),
+          facts: sim as unknown as Record<string, unknown>,
+          citedEntities: [],
+          suggestedFollowUps: followUps,
+        };
+      }
+      const afterRrrStr = sim.after.requiredRunRate !== null ? sim.after.requiredRunRate.toFixed(2) : null;
+      const afterCrrStr = sim.after.runRate !== null ? sim.after.runRate.toFixed(2) : 'N/A';
+      return {
+        answer: pick(style, {
+          english: sim.after.targetReached
+            ? `Hypothetical scenario (not official score): If ${inn.battingTeamShortName} add ${sim.assumptions.runsAdded} runs in ${sim.assumptions.legalBallsElapsed} legal balls, they would reach ${sim.after.runs}/${sim.after.wickets} and surpass the target of ${sim.before.target}.`
+            : sim.before.target !== null && afterRrrStr !== null
+              ? `Hypothetical scenario (not official score): Adding ${sim.assumptions.runsAdded} runs in ${sim.assumptions.legalBallsElapsed} legal balls takes ${inn.battingTeamShortName} to ${sim.after.runs}/${sim.after.wickets} (CRR ${afterCrrStr}). They would need ${sim.after.runsRemaining} runs from ${sim.after.ballsRemaining} legal balls — new RRR ${afterRrrStr}${sim.after.requiredRunRateDelta !== null ? ` (${sim.after.requiredRunRateDelta > 0 ? '+' : ''}${sim.after.requiredRunRateDelta} vs current ${inn.requiredRunRate?.toFixed(2)})` : ''}.`
+              : `Hypothetical scenario (not official score): Adding ${sim.assumptions.runsAdded} runs in ${sim.assumptions.legalBallsElapsed} legal balls takes ${inn.battingTeamShortName} to ${sim.after.runs}/${sim.after.wickets} (projected CRR ${afterCrrStr}).`,
+          romanized_hindi: sim.after.targetReached
+            ? `Hypothetical scenario (asli score nahi): Agar ${sim.assumptions.legalBallsElapsed} balls mein ${sim.assumptions.runsAdded} runs aaye toh ${inn.battingTeamShortName} ${sim.after.runs}/${sim.after.wickets} tak pahunchkar target ${sim.before.target} chase kar legi.`
+            : sim.before.target !== null && afterRrrStr !== null
+              ? `Hypothetical scenario (asli score nahi): Agar ${sim.assumptions.legalBallsElapsed} legal balls mein ${sim.assumptions.runsAdded} runs aaye toh score ${sim.after.runs}/${sim.after.wickets} hoga (CRR ${afterCrrStr}). Tab ${sim.after.ballsRemaining} balls mein ${sim.after.runsRemaining} runs chahiye honge — naya required run rate ${afterRrrStr} hoga.`
+              : `Hypothetical scenario (asli score nahi): Agar ${sim.assumptions.legalBallsElapsed} balls mein ${sim.assumptions.runsAdded} runs aaye toh score ${sim.after.runs}/${sim.after.wickets} (CRR ${afterCrrStr}) ho jayega.`,
+          hinglish: sim.after.targetReached
+            ? `Hypothetical (not live score): Next ${sim.assumptions.legalBallsElapsed} balls mein ${sim.assumptions.runsAdded} runs aane par ${inn.battingTeamShortName} ${sim.after.runs}/${sim.after.wickets} par target ${sim.before.target} chase kar legi.`
+            : sim.before.target !== null && afterRrrStr !== null
+              ? `Hypothetical (not live score): +${sim.assumptions.runsAdded} runs in ${sim.assumptions.legalBallsElapsed} legal balls → ${inn.battingTeamShortName} ${sim.after.runs}/${sim.after.wickets} (CRR ${afterCrrStr}). Need ${sim.after.runsRemaining} from ${sim.after.ballsRemaining} balls, new RRR ${afterRrrStr}.`
+              : `Hypothetical (not live score): +${sim.assumptions.runsAdded} runs in ${sim.assumptions.legalBallsElapsed} balls → ${inn.battingTeamShortName} ${sim.after.runs}/${sim.after.wickets} (projected CRR ${afterCrrStr}).`,
+          devanagari_hindi: sim.after.targetReached
+            ? `काल्पनिक परिदृश्य (आधिकारिक स्कोर नहीं): अगर अगली ${sim.assumptions.legalBallsElapsed} गेंदों में ${sim.assumptions.runsAdded} रन आते हैं तो ${inn.battingTeamShortName} ${sim.after.runs}/${sim.after.wickets} तक पहुंचकर ${sim.before.target} का लक्ष्य हासिल कर लेगी।`
+            : sim.before.target !== null && afterRrrStr !== null
+              ? `काल्पनिक परिदृश्य (आधिकारिक स्कोर नहीं): अगली ${sim.assumptions.legalBallsElapsed} वैध गेंदों में ${sim.assumptions.runsAdded} रन जोड़ने पर स्कोर ${sim.after.runs}/${sim.after.wickets} (रन रेट ${afterCrrStr}) होगा। तब ${sim.after.ballsRemaining} गेंदों में ${sim.after.runsRemaining} रन चाहिए होंगे — नया ज़रूरी रन रेट ${afterRrrStr} होगा।`
+              : `काल्पनिक परिदृश्य (आधिकारिक स्कोर नहीं): अगली ${sim.assumptions.legalBallsElapsed} गेंदों में ${sim.assumptions.runsAdded} रन जोड़ने पर स्कोर ${sim.after.runs}/${sim.after.wickets} (अनुमानित रन रेट ${afterCrrStr}) होगा।`,
+        }),
+        facts: sim as unknown as Record<string, unknown>,
+        citedEntities: [inn.battingTeamName],
         suggestedFollowUps: followUps,
       };
     }
@@ -858,11 +946,18 @@ export function composeDeterministicAnswer(params: {
     case 'TEAM_WIN_PROBABILITY':
     case 'TEAM_PERFORMANCE': {
       const tc = snapshot.teamComparison;
+      const chaseClauseRom =
+        inn.target !== null
+          ? ` Target ${inn.target}, ${inn.ballsRemaining} balls mein ${inn.runsRemaining} runs chahiye (RRR ${rrrStr ?? 'N/A'}).`
+          : ' Doosri innings abhi shuru nahi hui hai.';
+      const leadRom = tc.leadingTeamShortName
+        ? ` Is waqt ${tc.leadingTeamShortName} behtar position mein hai.`
+        : '';
       return {
         answer: pick(style, {
           english: tc.situation,
-          romanized_hindi: tc.situation,
-          hinglish: tc.situation,
+          romanized_hindi: `${inn.battingTeamName} abhi ${inn.overs} overs mein ${scoreStr} par hain (CRR ${crrStr ?? 'N/A'}, ${inn.wicketsRemaining} wickets bache hain).${chaseClauseRom}${leadRom}`,
+          hinglish: `${inn.battingTeamName}: ${scoreStr} in ${inn.overs} overs (CRR ${crrStr ?? 'N/A'}, ${inn.wicketsRemaining} wickets left).${chaseClauseRom}${leadRom}`,
           devanagari_hindi: `टीम तुलना: ${inn.battingTeamName} का स्कोर ${inn.overs} ओवर में ${scoreStr} है (रन रेट ${crrStr ?? 'उपलब्ध नहीं'})${inn.target !== null ? `। लक्ष्य ${inn.target}, शेष ${inn.ballsRemaining} गेंदों में ${inn.runsRemaining} रन चाहिए (ज़रूरी रन रेट ${rrrStr ?? 'उपलब्ध नहीं'})।` : '। दूसरी पारी अभी शुरू नहीं हुई है।'}`,
         }),
         facts: { teamComparison: tc },
@@ -871,11 +966,68 @@ export function composeDeterministicAnswer(params: {
       };
     }
 
+    case 'TEAM_BATTING_ANALYSIS': {
+      const top = inn.topScorers[0];
+      const fours = inn.batters.reduce((s, b) => s + b.fours, 0);
+      const sixes = inn.batters.reduce((s, b) => s + b.sixes, 0);
+      return {
+        answer: pick(style, {
+          english: `${inn.battingTeamName} batting: ${scoreStr} (${inn.overs} ov, CRR ${crrStr ?? 'N/A'}) with ${fours} fours and ${sixes} sixes.${top ? ` Top scorer: ${top.name} ${top.runs}(${top.balls}).` : ''}`,
+          romanized_hindi: `${inn.battingTeamName} ki batting: ${scoreStr} (${inn.overs} ov, CRR ${crrStr ?? 'N/A'}), ${fours} chauke aur ${sixes} chhakke.${top ? ` Top scorer: ${top.name} ${top.runs}(${top.balls}).` : ''}`,
+          hinglish: `${inn.battingTeamName} batting: ${scoreStr} (${inn.overs} ov, CRR ${crrStr ?? 'N/A'}), ${fours} fours, ${sixes} sixes.${top ? ` Top: ${top.name} ${top.runs}(${top.balls}).` : ''}`,
+          devanagari_hindi: `${inn.battingTeamName} की बल्लेबाज़ी: ${inn.overs} ओवर में ${scoreStr} (रन रेट ${crrStr ?? 'उपलब्ध नहीं'}), ${fours} चौके और ${sixes} छक्के।${top ? ` शीर्ष बल्लेबाज़: ${top.name} ${top.runs}(${top.balls})।` : ''}`,
+        }),
+        facts: { score: scoreStr, fours, sixes, topScorer: top?.name ?? null, runRate: inn.runRate },
+        citedEntities: [inn.battingTeamName, ...(top ? [top.name] : [])],
+        suggestedFollowUps: followUps,
+      };
+    }
+
+    case 'TEAM_BOWLING_ANALYSIS': {
+      const lead = inn.topWicketTakers[0];
+      const extrasTotal = inn.extras.total;
+      return {
+        answer: pick(style, {
+          english: `${inn.bowlingTeamName} bowling: ${inn.totalWickets} wickets taken, ${extrasTotal} extras conceded.${lead ? ` Best figures: ${lead.name} ${lead.wickets}/${lead.runsConceded} (${lead.overs} ov, Econ ${lead.economy ?? 'N/A'}).` : ''}`,
+          romanized_hindi: `${inn.bowlingTeamName} ki bowling: ${inn.totalWickets} wickets liye, ${extrasTotal} extras diye.${lead ? ` Best bowler: ${lead.name} ${lead.wickets}/${lead.runsConceded} (${lead.overs} ov, Econ ${lead.economy ?? 'N/A'}).` : ''}`,
+          hinglish: `${inn.bowlingTeamName} bowling: ${inn.totalWickets} wickets, ${extrasTotal} extras.${lead ? ` Lead: ${lead.name} ${lead.wickets}/${lead.runsConceded} (${lead.overs} ov).` : ''}`,
+          devanagari_hindi: `${inn.bowlingTeamName} की गेंदबाज़ी: ${inn.totalWickets} विकेट लिए, ${extrasTotal} अतिरिक्त रन दिए।${lead ? ` सर्वश्रेष्ठ गेंदबाज़: ${lead.name} ${lead.wickets}/${lead.runsConceded} (${lead.overs} ओवर)।` : ''}`,
+        }),
+        facts: { wickets: inn.totalWickets, extras: extrasTotal, topBowler: lead?.name ?? null },
+        citedEntities: [inn.bowlingTeamName, ...(lead ? [lead.name] : [])],
+        suggestedFollowUps: followUps,
+      };
+    }
+
+    case 'KEY_MATCH_EVENTS': {
+      const milestones = (inn.milestones ?? []).slice(0, 3).map(m => m.label);
+      const eventsText =
+        milestones.length > 0
+          ? milestones.join('; ')
+          : inn.momentumSignals[0]?.description ?? `Current score is ${scoreStr} in ${inn.overs} overs.`;
+      return {
+        answer: pick(style, {
+          english: `Key events: ${eventsText}.`,
+          romanized_hindi: `Mukhya ghatnayein: ${eventsText}.`,
+          hinglish: `Key moments: ${eventsText}.`,
+          devanagari_hindi: `मुख्य पल: ${eventsText}।`,
+        }),
+        facts: { milestones, momentumSignals: inn.momentumSignals.slice(0, 3) },
+        citedEntities: [inn.battingTeamName],
+        suggestedFollowUps: followUps,
+      };
+    }
+
     case 'MATCH_MOMENTUM': {
       const top = inn.momentumSignals[0];
       return {
         answer: top
-          ? `${top.title}: ${top.description}`
+          ? pick(style, {
+              english: `${top.title}: ${top.description}`,
+              romanized_hindi: `${top.title} — ${inn.battingTeamShortName} abhi ${scoreStr} par (${inn.recentScoringLast12Balls.runs} runs, ${inn.recentScoringLast12Balls.wickets} wicket last 12 legal balls mein).`,
+              hinglish: `Momentum: ${top.title}. Last 12 legal balls: ${inn.recentScoringLast12Balls.runs} runs, ${inn.recentScoringLast12Balls.wickets} wickets.`,
+              devanagari_hindi: `मैच की रफ़्तार: पिछली 12 वैध गेंदों में ${inn.recentScoringLast12Balls.runs} रन और ${inn.recentScoringLast12Balls.wickets} विकेट (${inn.battingTeamShortName} ${scoreStr})।`,
+            })
           : pick(style, {
               english: `Play has been steady with ${inn.recentScoringLast12Balls.runs} runs and ${inn.recentScoringLast12Balls.wickets} wicket(s) in the last 12 legal balls.`,
               romanized_hindi: `Abhi match steady chal raha hai — pichli 12 legal balls mein ${inn.recentScoringLast12Balls.runs} runs aur ${inn.recentScoringLast12Balls.wickets} wicket.`,
@@ -884,6 +1036,63 @@ export function composeDeterministicAnswer(params: {
             }),
         facts: { momentumSignals: inn.momentumSignals, recent12: inn.recentScoringLast12Balls },
         citedEntities: [inn.battingTeamName],
+        suggestedFollowUps: followUps,
+      };
+    }
+
+    case 'PLAYER_RECENT_FORM': {
+      const targetId = classified.entities.playerIds[0];
+      const bat = targetId ? inn.batters.find(b => b.playerId === targetId) : inn.currentBatters[0];
+      const bowl = targetId ? inn.bowlers.find(b => b.playerId === targetId) : inn.currentBowler;
+      if (bat) {
+        return {
+          answer: pick(style, {
+            english: `${bat.name} recent form in this match: ${bat.recentRunsLast10} runs from last ${bat.recentBallsLast10} balls faced (overall ${bat.runs} off ${bat.balls}, SR ${bat.strikeRate ?? 'N/A'}).`,
+            romanized_hindi: `${bat.name} ka haaliya form: pichli ${bat.recentBallsLast10} balls mein ${bat.recentRunsLast10} runs (kul ${bat.runs}/${bat.balls} balls, SR ${bat.strikeRate ?? 'N/A'}).`,
+            hinglish: `${bat.name} recent form: last ${bat.recentBallsLast10} balls mein ${bat.recentRunsLast10} runs (total ${bat.runs}(${bat.balls})).`,
+            devanagari_hindi: `${bat.name} का हालिया प्रदर्शन: पिछली ${bat.recentBallsLast10} गेंदों में ${bat.recentRunsLast10} रन (कुल ${bat.balls} गेंदों में ${bat.runs} रन)।`,
+          }),
+          facts: { player: bat.name, recentRuns: bat.recentRunsLast10, recentBalls: bat.recentBallsLast10, totalRuns: bat.runs },
+          citedEntities: [bat.name],
+          suggestedFollowUps: followUps,
+        };
+      }
+      if (bowl) {
+        return {
+          answer: pick(style, {
+            english: `${bowl.name} recent spell: ${bowl.recentRunsLast6} runs conceded in the last 6 balls bowled (overall ${bowl.wickets}/${bowl.runsConceded} in ${bowl.overs} overs).`,
+            romanized_hindi: `${bowl.name} ka haaliya spell: pichli 6 balls mein ${bowl.recentRunsLast6} runs diye (kul ${bowl.wickets}/${bowl.runsConceded} in ${bowl.overs} ov).`,
+            hinglish: `${bowl.name} recent spell: last 6 balls mein ${bowl.recentRunsLast6} runs (total ${bowl.wickets}/${bowl.runsConceded}).`,
+            devanagari_hindi: `${bowl.name} का हालिया स्पेल: पिछली 6 गेंदों में ${bowl.recentRunsLast6} रन दिए (कुल ${bowl.overs} ओवर में ${bowl.wickets}/${bowl.runsConceded})।`,
+          }),
+          facts: { player: bowl.name, recentRunsLast6: bowl.recentRunsLast6, wickets: bowl.wickets, runsConceded: bowl.runsConceded },
+          citedEntities: [bowl.name],
+          suggestedFollowUps: followUps,
+        };
+      }
+      return {
+        answer: pick(style, {
+          english: 'No recent in-match form data is available yet for that player.',
+          romanized_hindi: 'Us player ke liye is match ka recent form data abhi available nahi hai.',
+          hinglish: 'Is player ka recent form data abhi available nahi hai.',
+          devanagari_hindi: 'इस खिलाड़ी के लिए अभी इस मैच का हालिया प्रदर्शन डेटा उपलब्ध नहीं है।',
+        }),
+        facts: { formAvailable: false },
+        citedEntities: [],
+        suggestedFollowUps: followUps,
+      };
+    }
+
+    case 'CRICKET_GENERAL_KNOWLEDGE': {
+      return {
+        answer: pick(style, {
+          english: 'I focus on this live Krikbuzz match. I can explain cricket rules briefly when AI phrasing is active, or tell you the live score, required run rate, player stats, and last over right now.',
+          romanized_hindi: 'Main is live Krikbuzz match par focus karta hoon. Abhi live score, required run rate, player stats ya pichle over ke baare mein poochh sakte hain.',
+          hinglish: 'Main primarily is live match ke grounded stats deta hoon. Score, RRR, player stats ya last over poochhein!',
+          devanagari_hindi: 'मैं इस लाइव मैच के प्रमाणित आंकड़ों पर ध्यान देता हूँ। आप अभी स्कोर, ज़रूरी रन रेट, खिलाड़ी के आंकड़े या पिछला ओवर पूछ सकते हैं।',
+        }),
+        facts: { generalCricket: true },
+        citedEntities: [],
         suggestedFollowUps: followUps,
       };
     }

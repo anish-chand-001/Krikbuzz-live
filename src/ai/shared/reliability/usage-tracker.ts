@@ -10,7 +10,7 @@ import { logger } from '@/lib/logger';
 export interface RecordAiUsageParams {
   userId?: string | null;
   matchId?: string | null;
-  featureType: 'cricket_analyst' | 'ask_match';
+  featureType: 'cricket_analyst' | 'ask_match' | 'voice_stt' | 'voice_tts';
   provider: string;
   model: string;
   inputTokens?: number | null;

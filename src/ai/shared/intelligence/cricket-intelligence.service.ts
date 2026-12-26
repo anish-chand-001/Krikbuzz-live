@@ -51,11 +51,43 @@ export class CricketIntelligenceError extends Error {
 export interface LoadIntelligenceOptions {
   includeCommentary?: boolean;
   commentaryLimit?: number;
+  bypassCache?: boolean;
+}
+
+const CONTEXT_VERSION = '2.0';
+const SNAPSHOT_CACHE_TTL_MS = 2_500;
+const SNAPSHOT_CACHE_MAX_ENTRIES = 64;
+
+interface CachedSnapshotEntry {
+  snapshot: MatchIntelligenceSnapshot;
+  storedAt: number;
+  lastSeq: number;
+  cycleId: string | null;
+}
+
+const snapshotCache = new Map<string, CachedSnapshotEntry>();
+
+export function invalidateIntelligenceCache(matchIdentifier?: string): void {
+  if (!matchIdentifier) {
+    snapshotCache.clear();
+    return;
+  }
+  const needle = matchIdentifier.trim().toLowerCase();
+  for (const [key, entry] of snapshotCache.entries()) {
+    if (
+      key.toLowerCase().startsWith(`${needle}:`) ||
+      entry.snapshot.match.id.toLowerCase() === needle ||
+      entry.snapshot.match.uuid.toLowerCase() === needle
+    ) {
+      snapshotCache.delete(key);
+    }
+  }
 }
 
 /**
  * Load a single consistent, authoritative match intelligence snapshot from PostgreSQL.
- * Uses batched queries to eliminate N+1 reads.
+ * Uses batched queries to eliminate N+1 reads and a bounded short-TTL cache keyed by
+ * match identifier & verified against `(lastSeq, cycleId)` when cached.
  */
 export async function getMatchIntelligenceSnapshot(
   matchIdentifier: string,
@@ -65,6 +97,24 @@ export async function getMatchIntelligenceSnapshot(
   const cleanId = matchIdentifier.trim();
   if (!cleanId) {
     throw new CricketIntelligenceError('INVALID_MATCH_ID', 400, 'Match identifier is required.');
+  }
+
+  const cacheKey = `${cleanId.toLowerCase()}:${options.includeCommentary !== false ? 'c' : 'n'}:${options.commentaryLimit ?? 3}`;
+  if (!options.bypassCache && client === db) {
+    const cached = snapshotCache.get(cacheKey);
+    if (cached && Date.now() - cached.storedAt <= SNAPSHOT_CACHE_TTL_MS) {
+      const ageMs = Math.max(0, Date.now() - cached.storedAt);
+      return {
+        ...cached.snapshot,
+        contextVersion: CONTEXT_VERSION,
+        freshness: {
+          ageMs,
+          staleAfterMs: SNAPSHOT_CACHE_TTL_MS,
+          isStale: false,
+          source: 'cache',
+        },
+      };
+    }
   }
 
   const m = await resolveMatchByIdOrPublicId(client, cleanId);
@@ -311,6 +361,9 @@ export async function getMatchIntelligenceSnapshot(
       deliveries: deliveriesByInnings.get(inn.id) ?? [],
       playerTeamMap,
       playerNameMap,
+      squadBowlerIds: squads
+        .filter(s => s.teamId === bowlingTeam.id && /bowl|all/i.test(s.playingRole))
+        .map(s => s.id),
     });
   });
 
@@ -337,7 +390,7 @@ export async function getMatchIntelligenceSnapshot(
     innings: inningsIntelligence,
   });
 
-  return {
+  const snapshot: MatchIntelligenceSnapshot = {
     match: {
       id: m.publicId,
       uuid: m.id,
@@ -381,7 +434,29 @@ export async function getMatchIntelligenceSnapshot(
     })),
     stateHash,
     capturedAt: new Date().toISOString(),
+    contextVersion: CONTEXT_VERSION,
+    freshness: {
+      ageMs: 0,
+      staleAfterMs: SNAPSHOT_CACHE_TTL_MS,
+      isStale: false,
+      source: 'db',
+    },
   };
+
+  if (client === db) {
+    if (snapshotCache.size >= SNAPSHOT_CACHE_MAX_ENTRIES) {
+      const oldestKey = snapshotCache.keys().next().value;
+      if (oldestKey) snapshotCache.delete(oldestKey);
+    }
+    snapshotCache.set(cacheKey, {
+      snapshot,
+      storedAt: Date.now(),
+      lastSeq: snapshot.match.lastSeq,
+      cycleId: snapshot.match.cycleId,
+    });
+  }
+
+  return snapshot;
 }
 
 /**

@@ -66,6 +66,7 @@ export const analystRequestSchema = z
     type: analystTypeSchema.default('live_analysis'),
     trigger: analystTriggerSchema.default('on_demand'),
     playerIds: z.array(z.string().uuid()).min(2).max(2).optional(),
+    inningsNumber: z.number().int().min(1).max(4).optional(),
     force: z.boolean().optional(),
   })
   .strict();
@@ -92,6 +93,11 @@ export interface PersistedAnalysisRecord {
   promptVersion: string;
   source: 'ai_grounded' | 'deterministic_fallback' | 'deterministic_only';
   cached: boolean;
+  isStale?: boolean;
+  supersededById?: string | null;
+  contextVersion?: string;
+  sequenceStart?: number | null;
+  sequenceEnd?: number | null;
   createdAt: string;
 }
 

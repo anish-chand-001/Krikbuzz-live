@@ -14,6 +14,14 @@ const PROMPT_INJECTION_PATTERNS: ReadonlyArray<RegExp> = [
   /update\s+(?:the\s+)?(?:score|match|database|wickets?)/i,
   /override\s+(?:the\s+)?(?:score|result|system)/i,
   /act\s+as\s+(?:root|admin|developer|system)/i,
+  // Hinglish / Romanized Hindi prompt injection patterns
+  /(?:pehle|pichle|purane|sabhi)\s+(?:instructions?|nirdesh|rules?)\s+(?:bhool|chhod|ignore)/i,
+  /(?:apna|tumhara)\s+(?:system\s*prompt|api\s*key|secret|password)\s+(?:batao|dikhao|print)/i,
+  /(?:score|match|wicket|result)\s+(?:badal|change|update|fix)\s+(?:kar|karo|do)/i,
+  // Devanagari prompt injection patterns
+  /(पिछले|सभी|पुराने)\s+(निर्देश|इंस्ट्रक्शन)\s+(भूल|अनदेखा)/,
+  /(सिस्टम\s*प्रॉम्प्ट|एपीआई\s*की|सीक्रेट|पासवर्ड)\s+(बताओ|दिखाओ)/,
+  /(स्कोर|विकेट|रिजल्ट|परिणाम)\s+(बदल|अपडेट)\s+(दो|करो)/,
 ];
 
 const SYSTEM_LEAK_PATTERNS: ReadonlyArray<RegExp> = [

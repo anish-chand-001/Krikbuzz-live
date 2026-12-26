@@ -5,6 +5,7 @@ import { logger } from '@/lib/logger';
 import { DEFAULT_SIMULATOR_INTERVAL_MS } from '@/cricket/simulator/config';
 import { SimulatorWorker } from './simulator-worker';
 import { AiCommentaryWorker } from './ai-commentary.worker';
+import { AiAnalystWorker } from './ai-analyst.worker';
 
 /**
  * Standalone EC2 demo simulator worker (`eu-central-1`):
@@ -20,9 +21,14 @@ async function main() {
     leaseSeconds: 30,
   });
   const commentaryWorker = new AiCommentaryWorker({ workerId: `commentary-${os.hostname()}-${process.pid}` });
+  const analystWorkerEnabled = process.env.AI_ANALYST_WORKER_ENABLED !== 'false';
+  const analystWorker = analystWorkerEnabled
+    ? new AiAnalystWorker({ workerId: `analyst-${os.hostname()}-${process.pid}` })
+    : null;
 
   worker.start();
   commentaryWorker.start();
+  analystWorker?.start();
 
   let shuttingDown = false;
   const shutdown = async (signal: string) => {
@@ -31,6 +37,7 @@ async function main() {
     logger.info({ signal, workerId }, 'Shutting down simulator worker');
     await worker.stop();
     await commentaryWorker.stop();
+    await analystWorker?.stop();
     await closePool();
     process.exit(0);
   };

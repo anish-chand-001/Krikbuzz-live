@@ -45,6 +45,7 @@ export const askIntentSchema = z.enum([
   'WHAT_TEAM_NEEDS',
   'MATCH_SITUATION',
   'TACTICAL_ANALYSIS',
+  'HYPOTHETICAL_SCENARIO',
   // General / Safety
   'GREETING',
   'CRICKET_GENERAL_KNOWLEDGE',
@@ -149,6 +150,7 @@ export interface AskMatchResponse {
   intent: AskIntent;
   confidence: number;
   source: 'deterministic_grounded' | 'ai_grounded' | 'deterministic_fallback';
+  isHypothetical?: boolean;
   needsClarification: boolean;
   suggestedFollowUps: string[];
   createdAt: string;

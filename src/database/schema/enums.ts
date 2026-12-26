@@ -88,6 +88,9 @@ export const matchEventTypeEnum = pgEnum('match_event_type', [
   'prediction.settled',
   'chat.posted',
   'commentary.created',
+  'analyst.insight.created',
+  'analyst.insight.updated',
+  'analyst.insight.stale',
 ]);
 
 export const outboxStatusEnum = pgEnum('outbox_status', [

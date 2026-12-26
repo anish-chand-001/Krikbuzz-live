@@ -89,6 +89,11 @@ export const envSchema = z
       z.boolean().optional()
     ).default(true),
     GNANI_TIMEOUT_MS: optionalInt(1000, 120000).default(30000),
+    GNANI_STT_MODEL: optionalString.default('prisma-v3.0'),
+    GNANI_TTS_MODEL: optionalString.default('timbre-v3.0'),
+    GNANI_TTS_VOICE: optionalString.default('Shivani'),
+    GNANI_VOICE_MAX_BYTES: optionalInt(65536, 10 * 1024 * 1024).default(5 * 1024 * 1024),
+    GNANI_VOICE_MAX_DURATION_SEC: optionalInt(5, 60).default(30),
     OPENAI_API_KEY: optionalString,
     GEMINI_API_KEY: optionalString,
     GROQ_API_KEY: optionalString,

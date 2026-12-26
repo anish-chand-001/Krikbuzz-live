@@ -31,6 +31,17 @@ export interface CommentaryStreamMessage {
   createdAt: string;
 }
 
+export interface AnalystStreamEvent {
+  action: 'created' | 'updated' | 'stale';
+  analysisId: string;
+  analysisType: string;
+  title: string;
+  summary: string;
+  importance: string;
+  snapshotSequence: number;
+  timestamp: string;
+}
+
 interface UseMatchStreamOptions {
   matchId: string;
   initialSeq: number;
@@ -38,6 +49,7 @@ interface UseMatchStreamOptions {
   onBall: (seq: number, delivery: BallEventPayload) => void;
   onChat: (message: ChatStreamMessage) => void;
   onCommentary: (message: CommentaryStreamMessage) => void;
+  onAnalystInsight?: (event: AnalystStreamEvent) => void;
   onLeaderboardUpdated: () => void;
   onMatchStatus: (status: string) => void;
 }
@@ -149,6 +161,18 @@ export function useMatchStream(options: UseMatchStreamOptions): {
             tone: String(msg.tone ?? 'neutral'),
             language: String(msg.language ?? 'en'),
             createdAt: String(msg.timestamp ?? new Date().toISOString()),
+          });
+        } else if (msg.type === 'analyst.insight.v1') {
+          callbacksRef.current.onAnalystInsight?.({
+            action:
+              msg.action === 'updated' || msg.action === 'stale' ? msg.action : 'created',
+            analysisId: String(msg.analysisId ?? ''),
+            analysisType: String(msg.analysisType ?? 'live_analysis'),
+            title: String(msg.title ?? 'Match analysis'),
+            summary: String(msg.summary ?? ''),
+            importance: String(msg.importance ?? 'normal'),
+            snapshotSequence: Number(msg.snapshotSequence ?? 0),
+            timestamp: String(msg.timestamp ?? new Date().toISOString()),
           });
         } else if (msg.type === 'leaderboard_updated') {
           callbacksRef.current.onLeaderboardUpdated();
