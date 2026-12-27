@@ -16,6 +16,10 @@ import type { AnalystTrigger, AnalystType } from '@/ai/agents/cricket-analyst/sc
 import { getMatchIntelligenceSnapshot } from '@/ai/shared/intelligence/cricket-intelligence.service';
 import { incCounter, recordTiming } from '@/lib/observability/metrics';
 import { logger } from '@/lib/logger';
+import {
+  checkAutomatedAiExecutionAllowed,
+  runWithAiConcurrencyPermit,
+} from '@/server/ai/ai-execution-gate';
 
 type TxRunner = <T>(fn: (tx: DbTx) => Promise<T>) => Promise<T>;
 
@@ -68,6 +72,7 @@ export class AiAnalystWorker {
         .select({
           id: matches.id,
           publicId: matches.publicId,
+          currentCycleId: matches.currentCycleId,
           lastEventSequence: matches.lastEventSequence,
         })
         .from(matches)
@@ -79,6 +84,17 @@ export class AiAnalystWorker {
     for (const m of liveMatches) {
       const lastRun = this.lastTriggerByMatch.get(m.id) ?? 0;
       if (nowMs - lastRun < this.minCooldownMs) continue;
+
+      if (!m.currentCycleId) continue;
+      // Centralized AI execution gate: Demo Mode OFF => ZERO automated analyst jobs/calls
+      const gate = await checkAutomatedAiExecutionAllowed({
+        matchId: m.id,
+        cycleId: m.currentCycleId,
+      });
+      if (!gate.allowed) {
+        incCounter('ai.analyst.jobs.skipped_gate');
+        continue;
+      }
 
       try {
         const snapshot = await this.loadSnapshot(m.publicId);
@@ -155,10 +171,30 @@ export class AiAnalystWorker {
     }
 
     try {
-      await this.runAnalysis({
-        matchIdentifier: matchId,
-        request: { type: analysisType, trigger },
-      });
+      const snapshot = await this.loadSnapshot(matchId);
+      if (snapshot.match.cycleId) {
+        const gate = await checkAutomatedAiExecutionAllowed({
+          matchId: snapshot.match.uuid,
+          cycleId: snapshot.match.cycleId,
+        });
+        if (!gate.allowed) {
+          incCounter('ai.analyst.jobs.skipped_gate');
+          const completed = await this.txRunner(tx =>
+            completeWorkItem(tx, item.id, item.ownershipGeneration)
+          );
+          return completed ? 'completed' : 'lease_lost';
+        }
+      }
+
+      const permitRes = await runWithAiConcurrencyPermit('llm', () =>
+        this.runAnalysis({
+          matchIdentifier: matchId,
+          request: { type: analysisType, trigger },
+        })
+      );
+      if (!permitRes.executed) {
+        throw new Error(`ai_concurrency_${permitRes.reason}`);
+      }
 
       const completed = await this.txRunner(tx =>
         completeWorkItem(tx, item.id, item.ownershipGeneration)

@@ -1,11 +1,13 @@
 import '@/lib/load-env';
 import os from 'node:os';
 import { closePool } from '@/database';
+import { closeRedisClients } from '@/server/redis';
 import { logger } from '@/lib/logger';
 import { DEFAULT_SIMULATOR_INTERVAL_MS } from '@/cricket/simulator/config';
 import { SimulatorWorker } from './simulator-worker';
 import { AiCommentaryWorker } from './ai-commentary.worker';
 import { AiAnalystWorker } from './ai-analyst.worker';
+import { recoverInterruptedDemoSessions } from '@/server/demo/demo-session.service';
 
 /**
  * Standalone EC2 demo simulator worker (`eu-central-1`):
@@ -26,6 +28,15 @@ async function main() {
     ? new AiAnalystWorker({ workerId: `analyst-${os.hostname()}-${process.pid}` })
     : null;
 
+  try {
+    await recoverInterruptedDemoSessions();
+  } catch (err) {
+    logger.warn(
+      { workerId, error: err instanceof Error ? err.message : 'unknown' },
+      'Demo session startup recovery failed (continuing worker boot)'
+    );
+  }
+
   worker.start();
   commentaryWorker.start();
   analystWorker?.start();
@@ -38,6 +49,7 @@ async function main() {
     await worker.stop();
     await commentaryWorker.stop();
     await analystWorker?.stop();
+    await closeRedisClients();
     await closePool();
     process.exit(0);
   };

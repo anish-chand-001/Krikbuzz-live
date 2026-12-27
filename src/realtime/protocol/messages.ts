@@ -131,12 +131,33 @@ export interface OutboundPrivateUserEvent {
   payload: Record<string, unknown>;
 }
 
+export interface OutboundDemoSessionEvent {
+  type: 'demo.session.v1';
+  eventType:
+    | 'demo.session.created'
+    | 'demo.session.started'
+    | 'demo.session.stopping'
+    | 'demo.session.stopped'
+    | 'demo.session.completed'
+    | 'demo.session.failed';
+  sessionId: string;
+  shortRef: string;
+  sessionNumber: number;
+  demoSlot: string;
+  matchId: string;
+  cycleId: string;
+  status: string;
+  failureReason: string | null;
+  timestamp: string;
+}
+
 export type OutboundWsMessage =
   | OutboundBallEvent
   | OutboundChatEvent
   | OutboundLeaderboardUpdatedEvent
   | OutboundCommentaryEvent
   | OutboundAnalystInsightEvent
+  | OutboundDemoSessionEvent
   | OutboundPrivateUserEvent
   | OutboundCycleStartedEvent
   | OutboundMatchStatusEvent

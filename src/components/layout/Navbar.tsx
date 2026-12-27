@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { cn } from '@/lib/utils/cn';
 import { ThemeToggle } from '@/components/theme/ThemeToggle';
 import { useSession } from '@/components/auth/SessionProvider';
+import { DemoModeControl } from '@/components/demo/DemoModeControl';
 
 const NAV_LINKS = [
   { href: '/', label: 'Home' },
@@ -151,6 +152,7 @@ export function Navbar() {
         </nav>
 
         <div className="flex shrink-0 items-center gap-2">
+          <DemoModeControl />
           <ThemeToggle />
           {pathname === '/matches' ? (
             <button

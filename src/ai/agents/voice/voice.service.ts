@@ -10,6 +10,7 @@ import type { AskMatchResponse } from '@/ai/agents/ask-the-match/schemas/ask.sch
 import { getMatchIntelligenceSnapshot } from '@/ai/shared/intelligence/cricket-intelligence.service';
 import type { LanguagePreference } from '@/ai/shared/language/types';
 import { recordAiUsage } from '@/ai/shared/reliability/usage-tracker';
+import { runWithAiConcurrencyPermit } from '@/server/ai/ai-execution-gate';
 import { logger } from '@/lib/logger';
 import { env } from '@/lib/env';
 import type { AiVoiceInteraction } from '@/database/schema';
@@ -216,13 +217,23 @@ export async function processVoiceQuestion(
       sttFilename = converted.filename;
     }
 
-    sttResult = await transcribe({
-      audioBuffer: sttBuffer,
-      filename: sttFilename,
-      mimeType: sttMime,
-      languageCode: mapLanguageCodeForStt(params.preferredLanguage),
-      requestId: `voice-stt:${row.id}`,
-    });
+    const sttPermit = await runWithAiConcurrencyPermit('stt', () =>
+      transcribe({
+        audioBuffer: sttBuffer,
+        filename: sttFilename,
+        mimeType: sttMime,
+        languageCode: mapLanguageCodeForStt(params.preferredLanguage),
+        requestId: `voice-stt:${row.id}`,
+      })
+    );
+    if (!sttPermit.executed) {
+      throw new VoiceInteractionError(
+        'STT_FAILED',
+        503,
+        'Voice transcription capacity is currently full. Please try again shortly.'
+      );
+    }
+    sttResult = sttPermit.value;
 
     await trackUsage({
       userId: params.userId,
@@ -444,13 +455,19 @@ async function finalizeWithTts(params: {
   let ttsErrorMsg: string | null = null;
 
   try {
-    ttsResult = await deps.synthesize({
-      text: askResponse.answer,
-      language: ttsLanguage,
-      container: 'mp3',
-      sampleRate: 24000,
-      requestId: `voice-tts:${interactionId}`,
-    });
+    const ttsPermit = await runWithAiConcurrencyPermit('tts', () =>
+      deps.synthesize({
+        text: askResponse.answer,
+        language: ttsLanguage,
+        container: 'mp3',
+        sampleRate: 24000,
+        requestId: `voice-tts:${interactionId}`,
+      })
+    );
+    if (!ttsPermit.executed) {
+      throw new Error(`tts_concurrency_${ttsPermit.reason}`);
+    }
+    ttsResult = ttsPermit.value;
 
     storeEphemeralTtsAudio({
       interactionId,
@@ -537,13 +554,23 @@ export async function retryVoiceTtsOnly(
   }
 
   const ttsLanguage = mapVoiceLanguageForTts(row.responseStyle, row.detectedLanguageCode);
-  const tts = await synthesize({
-    text: row.answerText,
-    language: ttsLanguage,
-    container: 'mp3',
-    sampleRate: 24000,
-    requestId: `voice-tts-retry:${row.id}`,
-  });
+  const ttsRetryPermit = await runWithAiConcurrencyPermit('tts', () =>
+    synthesize({
+      text: row.answerText!,
+      language: ttsLanguage,
+      container: 'mp3',
+      sampleRate: 24000,
+      requestId: `voice-tts-retry:${row.id}`,
+    })
+  );
+  if (!ttsRetryPermit.executed) {
+    throw new VoiceInteractionError(
+      'INVALID_STATE',
+      503,
+      'Voice synthesis capacity is currently full. Please try again shortly.'
+    );
+  }
+  const tts = ttsRetryPermit.value;
 
   storeEphemeralTtsAudio({
     interactionId: row.id,

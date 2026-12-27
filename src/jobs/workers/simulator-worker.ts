@@ -8,6 +8,7 @@ import {
 } from '@/database/repositories/work-item.repo';
 import {
   deliveries,
+  demoSessions,
   innings,
   matchCycles,
   matchEvents,
@@ -19,6 +20,7 @@ import {
   teams,
   workItems,
 } from '@/database/schema';
+import { emitDemoSessionEvent } from '@/server/demo/demo-session.events';
 import { getFormatConfig, T20_FORMAT } from '@/cricket/domain/FormatConfig';
 import { isFreeHitActive } from '@/cricket/engine/scoringEngine';
 import { computeLimitedOversResult } from '@/cricket/engine/matchLifecycle';
@@ -76,6 +78,10 @@ export class SimulatorWorker {
   ): Promise<'progressed' | 'innings_break' | 'completed' | 'skipped'> {
     const startMs = Date.now();
     const matchId = typeof item.payload.matchId === 'string' ? item.payload.matchId : null;
+    const demoSessionId =
+      typeof item.payload.demoSessionId === 'string' && item.payload.demoSessionId.length > 0
+        ? item.payload.demoSessionId
+        : null;
     const expectedGen = Number(item.payload.ownershipGeneration ?? 0);
     const rawInterval = Number(item.payload.intervalMs ?? this.defaultTickIntervalMs);
     const intervalMs = Number.isFinite(rawInterval)
@@ -115,6 +121,42 @@ export class SimulatorWorker {
       if (!matchRow || matchRow.source !== 'simulator' || !matchRow.currentCycleId) {
         await completeWorkItem(tx, item.id, item.ownershipGeneration);
         return 'skipped' as const;
+      }
+
+      // When bound to a demo session, strictly enforce explicit is_demo flag,
+      // running session status, cycle alignment, and fencing generation.
+      let boundDemoSession: typeof demoSessions.$inferSelect | null = null;
+      if (demoSessionId) {
+        if (!matchRow.isDemo) {
+          await completeWorkItem(tx, item.id, item.ownershipGeneration);
+          return 'skipped' as const;
+        }
+        const [sessionRow] = await tx
+          .select()
+          .from(demoSessions)
+          .where(eq(demoSessions.id, demoSessionId))
+          .for('update');
+        if (
+          !sessionRow ||
+          sessionRow.matchId !== matchRow.id ||
+          sessionRow.cycleId !== matchRow.currentCycleId ||
+          sessionRow.status !== 'running' ||
+          Number(sessionRow.ownershipGeneration) !== expectedGen
+        ) {
+          logger.debug(
+            {
+              workerId: this.options.workerId,
+              matchId,
+              demoSessionId,
+              expectedGen,
+              sessionStatus: sessionRow?.status ?? 'missing',
+            },
+            'Skipping fenced or stopped demo simulator tick'
+          );
+          await completeWorkItem(tx, item.id, item.ownershipGeneration);
+          return 'skipped' as const;
+        }
+        boundDemoSession = sessionRow;
       }
 
       const formatConfig = getFormatConfig(matchRow.matchFormat) ?? T20_FORMAT;
@@ -206,11 +248,14 @@ export class SimulatorWorker {
             .insert(workItems)
             .values({
               jobType: 'simulator_tick',
-              dedupeKey: `simulator_tick:${matchRow.id}:gen:${expectedGen}:seq:${seqRow.sequence}`,
+              dedupeKey: demoSessionId
+                ? `simulator_tick:${matchRow.id}:session:${demoSessionId}:gen:${expectedGen}:seq:${seqRow.sequence}`
+                : `simulator_tick:${matchRow.id}:gen:${expectedGen}:seq:${seqRow.sequence}`,
               payload: {
                 matchId: matchRow.id,
                 publicId: matchRow.publicId,
                 cycleId: matchRow.currentCycleId,
+                ...(demoSessionId ? { demoSessionId } : {}),
                 ownershipGeneration: expectedGen,
                 intervalMs,
                 seed,
@@ -299,6 +344,22 @@ export class SimulatorWorker {
           .returning({ id: matchEvents.id });
 
         await tx.insert(outboxEvents).values({ eventId: evt.id, processingStatus: 'pending' });
+        if (boundDemoSession) {
+          await tx
+            .update(demoSessions)
+            .set({ status: 'completed', completedAt: now, updatedAt: now })
+            .where(eq(demoSessions.id, boundDemoSession.id));
+          await emitDemoSessionEvent(tx, {
+            eventType: 'demo.session.completed',
+            sessionId: boundDemoSession.id,
+            sessionNumber: boundDemoSession.sessionNumber,
+            demoSlot: boundDemoSession.demoSlot,
+            matchUuid: matchRow.id,
+            publicMatchId: matchRow.publicId,
+            cycleId: matchRow.currentCycleId,
+            status: 'completed',
+          });
+        }
         await completeWorkItem(tx, item.id, item.ownershipGeneration);
         return 'completed' as const;
       }
@@ -407,11 +468,14 @@ export class SimulatorWorker {
         .insert(workItems)
         .values({
           jobType: 'simulator_tick',
-          dedupeKey: `simulator_tick:${matchRow.id}:gen:${expectedGen}:seq:${result.sequence}`,
+          dedupeKey: demoSessionId
+            ? `simulator_tick:${matchRow.id}:session:${demoSessionId}:gen:${expectedGen}:seq:${result.sequence}`
+            : `simulator_tick:${matchRow.id}:gen:${expectedGen}:seq:${result.sequence}`,
           payload: {
             matchId: matchRow.id,
             publicId: matchRow.publicId,
             cycleId: matchRow.currentCycleId,
+            ...(demoSessionId ? { demoSessionId } : {}),
             ownershipGeneration: expectedGen,
             intervalMs,
             seed,

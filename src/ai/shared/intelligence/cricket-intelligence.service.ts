@@ -22,6 +22,9 @@ import {
   venues,
 } from '@/database/schema';
 import { resolveMatchByIdOrPublicId } from '@/server/services/match-management-service';
+import { getCachedValue, setCachedValue } from '@/server/redis/redis-cache';
+import { redisKeys } from '@/server/redis/redis-keys';
+import { redisMetrics } from '@/server/redis/redis-metrics';
 import {
   buildInningsIntelligence,
   computeStateHash,
@@ -120,6 +123,46 @@ export async function getMatchIntelligenceSnapshot(
   const m = await resolveMatchByIdOrPublicId(client, cleanId);
   if (!m) {
     throw new CricketIntelligenceError('MATCH_NOT_FOUND', 404, `Match "${cleanId}" was not found.`);
+  }
+
+  // Optional Redis L2 cache keyed strictly by (matchUuid, cycleId, lastSeq, version)
+  const l2Key =
+    client === db && m.currentCycleId
+      ? redisKeys.aiContext(
+          m.id,
+          m.currentCycleId,
+          Number(m.lastEventSequence),
+          CONTEXT_VERSION
+        )
+      : null;
+  if (!options.bypassCache && l2Key && options.includeCommentary !== false) {
+    const l2Hit = await getCachedValue<MatchIntelligenceSnapshot>(l2Key, {
+      bucket: 'ai_context',
+      version: 2,
+      validate: (v): v is MatchIntelligenceSnapshot =>
+        Boolean(
+          v &&
+            typeof v === 'object' &&
+            'match' in v &&
+            (v as MatchIntelligenceSnapshot).match?.uuid === m.id &&
+            (v as MatchIntelligenceSnapshot).match?.cycleId === m.currentCycleId &&
+            (v as MatchIntelligenceSnapshot).match?.lastSeq === Number(m.lastEventSequence)
+        ),
+    });
+    if (l2Hit) {
+      redisMetrics.aiContextHit();
+      return {
+        ...l2Hit,
+        contextVersion: CONTEXT_VERSION,
+        freshness: {
+          ageMs: 0,
+          staleAfterMs: 30_000,
+          isStale: false,
+          source: 'cache',
+        },
+      };
+    }
+    redisMetrics.aiContextMiss();
   }
 
   const [teamRows, venueRows, cycleRows, squadRows, inningsRows, tossRows, resultRows, commentaryRows] =
@@ -454,6 +497,13 @@ export async function getMatchIntelligenceSnapshot(
       lastSeq: snapshot.match.lastSeq,
       cycleId: snapshot.match.cycleId,
     });
+    if (l2Key && options.includeCommentary !== false) {
+      void setCachedValue(l2Key, snapshot, {
+        bucket: 'ai_context',
+        ttlSeconds: snapshot.match.status === 'completed' ? 300 : 15,
+        version: 2,
+      });
+    }
   }
 
   return snapshot;

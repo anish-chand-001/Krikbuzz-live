@@ -81,7 +81,9 @@ export async function getGlobalLeaderboard(
       COUNT(DISTINCT pl.match_id)::int AS "matchesPlayed",
       COUNT(pl.id)::int AS "awardsCount"
     FROM points_ledger pl
+    INNER JOIN matches m ON m.id = pl.match_id
     INNER JOIN users u ON u.id = pl.user_id
+    WHERE m.is_demo = false AND m.source = 'provider'
     GROUP BY u.id, u.name
     ORDER BY "points" DESC, "matchesPlayed" DESC, u.id ASC
     LIMIT ${limit} OFFSET ${offset}

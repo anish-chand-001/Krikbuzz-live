@@ -128,6 +128,30 @@ export class OutboxDispatcher {
             timestamp: String(record.payload.timestamp ?? new Date().toISOString()),
           });
         } else if (
+          record.eventType === 'demo.session.created' ||
+          record.eventType === 'demo.session.started' ||
+          record.eventType === 'demo.session.stopping' ||
+          record.eventType === 'demo.session.stopped' ||
+          record.eventType === 'demo.session.completed' ||
+          record.eventType === 'demo.session.failed'
+        ) {
+          this.roomHub.broadcastNonBallEvent(record.matchId, {
+            type: 'demo.session.v1',
+            eventType: record.eventType,
+            sessionId: String(record.payload.sessionId ?? ''),
+            shortRef: String(record.payload.shortRef ?? ''),
+            sessionNumber: Number(record.payload.sessionNumber ?? 0),
+            demoSlot: String(record.payload.demoSlot ?? 'primary'),
+            matchId: publicMatchId,
+            cycleId: String(record.payload.cycleId ?? record.cycleId),
+            status: String(record.payload.status ?? ''),
+            failureReason:
+              typeof record.payload.failureReason === 'string'
+                ? record.payload.failureReason
+                : null,
+            timestamp: String(record.payload.timestamp ?? new Date().toISOString()),
+          });
+        } else if (
           record.eventType === 'innings.started' ||
           record.eventType === 'match.completed'
         ) {

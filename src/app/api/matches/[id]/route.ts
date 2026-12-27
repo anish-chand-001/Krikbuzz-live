@@ -3,6 +3,8 @@ import type { NextRequest } from 'next/server';
 import { logger } from '@/lib/logger';
 import { AuthError, requireAdminUser } from '@/server/auth/jwt';
 import { jsonError, readJsonBody, verifyCsrfOrigin } from '@/server/http/response';
+import { getOrLoadCached, redisKeys } from '@/server/redis';
+import { invalidateMatchReadCaches } from '@/server/redis/cache-invalidation';
 import {
   MatchDomainError,
   getMatchDetail,
@@ -12,7 +14,12 @@ import {
 
 export async function GET(_request: NextRequest, context: { params: { id: string } }) {
   try {
-    const detail = await getMatchDetail(context.params.id);
+    const key = redisKeys.matchDetail(context.params.id);
+    const detail = await getOrLoadCached(
+      key,
+      () => getMatchDetail(context.params.id),
+      { bucket: 'match_detail', ttlSeconds: 2, stampedeLock: true }
+    );
     return NextResponse.json(detail, {
       status: 200,
       headers: { 'Cache-Control': 'no-store, max-age=0' },
@@ -40,6 +47,10 @@ export async function PATCH(request: NextRequest, context: { params: { id: strin
       );
     }
     const updated = await updatePreMatchConfig(context.params.id, validated.data, admin.userId);
+    await invalidateMatchReadCaches({
+      matchUuid: updated.id,
+      publicMatchId: context.params.id,
+    });
     return NextResponse.json(updated, { status: 200 });
   } catch (error) {
     if (error instanceof AuthError) return jsonError(error.status, error.code, error.message);

@@ -474,6 +474,12 @@ export function MatchDetailClient({
     onMatchStatus: () => {
       void loadDetailAndScorecard();
     },
+    onDemoSession: event => {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('krikbuzz:demo-session-event', { detail: event }));
+      }
+      void loadDetailAndScorecard();
+    },
   });
 
   useEffect(() => {
@@ -923,9 +929,9 @@ export function MatchDetailClient({
         <button
           type="button"
           onClick={() => setTab('voice')}
-          className="flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-kb-border bg-kb-surface px-2 py-2 text-xs font-semibold text-kb-fg transition-colors hover:border-kb-primary hover:text-kb-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kb-ring"
+          className="flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-kb-border bg-kb-surface px-2 py-2 text-xs font-semibold text-kb-fg transition-colors hover:border-kb-info hover:text-kb-info focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kb-ring"
         >
-          <Mic className="h-4 w-4 shrink-0 text-kb-primary" aria-hidden="true" />
+          <Mic className="h-4 w-4 shrink-0 text-kb-info" aria-hidden="true" />
           <span className="truncate">Voice AI</span>
         </button>
       </div>
@@ -963,7 +969,11 @@ export function MatchDetailClient({
               className={cn(
                 'block h-full rounded-full border bg-kb-surface shadow-sm transition-transform duration-300 ease-out motion-reduce:transition-none',
                 visibleTabs.length === 3 ? 'w-1/3' : visibleTabs.length === 5 ? 'w-1/5' : 'w-1/4',
-                tab === 'ask' ? 'border-kb-warning' : 'border-kb-primary'
+                tab === 'ask'
+                  ? 'border-kb-warning'
+                  : tab === 'voice'
+                    ? 'border-kb-info'
+                    : 'border-kb-primary'
               )}
               style={{ transform: `translateX(${activeTabIndex * 100}%)` }}
             />
@@ -990,7 +1000,9 @@ export function MatchDetailClient({
                   active
                     ? id === 'ask'
                       ? 'text-kb-warning'
-                      : 'text-kb-primary'
+                      : id === 'voice'
+                        ? 'text-kb-info'
+                        : 'text-kb-primary'
                     : 'text-kb-fg-secondary hover:bg-kb-elevated hover:text-kb-fg'
                 )}
               >

@@ -91,6 +91,12 @@ export const matchEventTypeEnum = pgEnum('match_event_type', [
   'analyst.insight.created',
   'analyst.insight.updated',
   'analyst.insight.stale',
+  'demo.session.created',
+  'demo.session.started',
+  'demo.session.stopping',
+  'demo.session.stopped',
+  'demo.session.completed',
+  'demo.session.failed',
 ]);
 
 export const outboxStatusEnum = pgEnum('outbox_status', [

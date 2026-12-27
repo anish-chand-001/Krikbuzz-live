@@ -48,8 +48,27 @@ export const envSchema = z
     JWT_SECRET: optionalString,
     JWT_EXPIRES_IN: z.string().min(1).default('4h'),
 
-    // Optional Redis (multi-instance fan-out / rate limiting)
+    // Optional Redis (Upstash REST primary for Next.js/serverless/workers, or TCP REDIS_URL for native Pub/Sub)
     REDIS_URL: optionalUrl,
+    UPSTASH_REDIS_REST_URL: optionalUrl,
+    UPSTASH_REDIS_REST_TOKEN: optionalString,
+    REDIS_KEY_NAMESPACE: optionalString,
+    REDIS_COMMAND_TIMEOUT_MS: optionalInt(200, 15000).default(2000),
+    REDIS_ENABLED: z
+      .preprocess(val => {
+        if (val === undefined || val === null) return undefined;
+        if (typeof val === 'string') {
+          const normalized = val.trim().toLowerCase();
+          if (normalized === '') return undefined;
+          if (normalized === 'true' || normalized === '1') return true;
+          if (normalized === 'false' || normalized === '0') return false;
+        }
+        return val;
+      }, z.boolean().optional())
+      .default(true),
+    AI_CONCURRENCY_LLM: optionalInt(1, 32).default(4),
+    AI_CONCURRENCY_STT: optionalInt(1, 16).default(2),
+    AI_CONCURRENCY_TTS: optionalInt(1, 16).default(2),
 
     // Realtime service (EC2 WebSocket runtime)
     REALTIME_PORT: optionalInt(1, 65535).default(4001),
@@ -195,6 +214,8 @@ export const {
   DIRECT_DATABASE_URL,
   JWT_SECRET,
   REDIS_URL,
+  UPSTASH_REDIS_REST_URL,
+  UPSTASH_REDIS_REST_TOKEN,
   NEXT_PUBLIC_API_URL,
   NEXT_PUBLIC_WS_URL,
   NEXT_PUBLIC_SENTRY_DSN,

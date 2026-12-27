@@ -1,14 +1,20 @@
 import { NextResponse } from 'next/server';
 import { checkDatabaseHealth } from '@/database';
 import { logger } from '@/lib/logger';
+import { checkRedisHealth } from '@/server/redis';
+
+export const dynamic = 'force-dynamic';
 
 /**
- * Readiness probe checking required PostgreSQL connectivity.
- * Kept separate from GET /api/health so liveness never flaps on transient deps.
+ * Readiness probe checking required PostgreSQL connectivity and optional Redis status.
+ * Redis degradation is reported transparently without failing core PostgreSQL readiness.
  */
 export async function GET() {
   try {
-    const dbCheck = await checkDatabaseHealth();
+    const [dbCheck, redisCheck] = await Promise.all([
+      checkDatabaseHealth(),
+      checkRedisHealth(),
+    ]);
     const response = NextResponse.json(
       {
         status: 'ready',
@@ -18,6 +24,7 @@ export async function GET() {
             status: 'ok',
             latencyMs: dbCheck.latencyMs,
           },
+          redis: redisCheck,
         },
       },
       { status: 200 }

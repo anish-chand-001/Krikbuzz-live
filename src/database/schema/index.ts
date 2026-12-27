@@ -6,5 +6,6 @@ export * from './delivery';
 export * from './events';
 export * from './prediction';
 export * from './community';
+export * from './demo';
 
 export { sql } from 'drizzle-orm';

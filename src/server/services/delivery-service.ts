@@ -12,6 +12,8 @@ import {
 } from '../../database/schema';
 import { getFormatConfig, T20_FORMAT, type FormatConfig } from '../../cricket/domain/FormatConfig';
 import { isBowlerCreditedWicket, isValidWicketOnFreeHit, type WicketKind } from '../../cricket/domain/Wicket';
+import { invalidateCacheKeys } from '../redis/redis-cache';
+import { redisKeys } from '../redis/redis-keys';
 
 export interface RecordDeliveryInput {
   matchId: string; // UUID (matches.id)
@@ -51,6 +53,7 @@ export interface RecordDeliveryInput {
 export interface RecordDeliveryResult {
   deduplicated: boolean;
   deliveryId: string;
+  publicMatchId?: string;
   eventId: string | null;
   sequence: number;
   totalRuns: number;
@@ -466,6 +469,7 @@ export async function recordDeliveryTransaction(
   return {
     deduplicated: false,
     deliveryId: insertedDelivery.id,
+    publicMatchId: lockedMatch.publicId,
     eventId: insertedEvent.id,
     sequence: allocatedSeq,
     totalRuns: calc.totalRuns,
@@ -475,5 +479,26 @@ export async function recordDeliveryTransaction(
 }
 
 export async function recordDelivery(input: RecordDeliveryInput): Promise<RecordDeliveryResult> {
-  return withTransaction(tx => recordDeliveryTransaction(tx, input));
+  const result = await withTransaction(tx => recordDeliveryTransaction(tx, input));
+  if (!result.deduplicated) {
+    // Post-commit invalidation ONLY (awaited so immediate re-reads never observe stale scores)
+    const keys = [
+      redisKeys.matchDetail(input.matchId),
+      redisKeys.matchScorecard(input.matchId, input.cycleId),
+      redisKeys.matchScorecard(input.matchId, 'current'),
+      redisKeys.matchOvers(input.matchId, input.cycleId),
+      redisKeys.matchOvers(input.matchId, 'current'),
+    ];
+    if (result.publicMatchId) {
+      keys.push(
+        redisKeys.matchDetail(result.publicMatchId),
+        redisKeys.matchScorecard(result.publicMatchId, input.cycleId),
+        redisKeys.matchScorecard(result.publicMatchId, 'current'),
+        redisKeys.matchOvers(result.publicMatchId, input.cycleId),
+        redisKeys.matchOvers(result.publicMatchId, 'current')
+      );
+    }
+    await invalidateCacheKeys(keys, 'match');
+  }
+  return result;
 }

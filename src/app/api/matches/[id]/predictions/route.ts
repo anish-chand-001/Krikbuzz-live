@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
+import { consume } from '@/lib/rate-limiter';
 import { logger } from '@/lib/logger';
 import { AuthError, requireAuthenticatedUser } from '@/server/auth/jwt';
 import { jsonError, readJsonBody, verifyCsrfOrigin } from '@/server/http/response';
@@ -13,6 +14,17 @@ export async function POST(request: NextRequest, context: { params: { id: string
   try {
     if (!verifyCsrfOrigin(request)) return jsonError(403, 'FORBIDDEN', 'Invalid request origin');
     const user = await requireAuthenticatedUser(request);
+
+    const rl = await consume('predictions', user.userId);
+    if (rl.isLimited) {
+      return jsonError(
+        429,
+        'RATE_LIMIT_EXCEEDED',
+        'Too many prediction submissions. Please wait briefly.',
+        [],
+        { 'Retry-After': String(rl.retryAfter) }
+      );
+    }
 
     const body = await readJsonBody(request);
     if (!body.ok) return jsonError(400, 'VALIDATION_ERROR', 'Invalid JSON request body');

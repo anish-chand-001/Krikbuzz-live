@@ -42,6 +42,19 @@ export interface AnalystStreamEvent {
   timestamp: string;
 }
 
+export interface DemoSessionStreamEvent {
+  eventType: string;
+  sessionId: string;
+  shortRef: string;
+  sessionNumber: number;
+  demoSlot: string;
+  matchId: string;
+  cycleId: string;
+  status: string;
+  failureReason: string | null;
+  timestamp: string;
+}
+
 interface UseMatchStreamOptions {
   matchId: string;
   initialSeq: number;
@@ -50,6 +63,7 @@ interface UseMatchStreamOptions {
   onChat: (message: ChatStreamMessage) => void;
   onCommentary: (message: CommentaryStreamMessage) => void;
   onAnalystInsight?: (event: AnalystStreamEvent) => void;
+  onDemoSession?: (event: DemoSessionStreamEvent) => void;
   onLeaderboardUpdated: () => void;
   onMatchStatus: (status: string) => void;
 }
@@ -172,6 +186,20 @@ export function useMatchStream(options: UseMatchStreamOptions): {
             summary: String(msg.summary ?? ''),
             importance: String(msg.importance ?? 'normal'),
             snapshotSequence: Number(msg.snapshotSequence ?? 0),
+            timestamp: String(msg.timestamp ?? new Date().toISOString()),
+          });
+        } else if (msg.type === 'demo.session.v1') {
+          callbacksRef.current.onDemoSession?.({
+            eventType: String(msg.eventType ?? ''),
+            sessionId: String(msg.sessionId ?? ''),
+            shortRef: String(msg.shortRef ?? ''),
+            sessionNumber: Number(msg.sessionNumber ?? 0),
+            demoSlot: String(msg.demoSlot ?? 'primary'),
+            matchId: String(msg.matchId ?? ''),
+            cycleId: String(msg.cycleId ?? ''),
+            status: String(msg.status ?? ''),
+            failureReason:
+              typeof msg.failureReason === 'string' ? msg.failureReason : null,
             timestamp: String(msg.timestamp ?? new Date().toISOString()),
           });
         } else if (msg.type === 'leaderboard_updated') {

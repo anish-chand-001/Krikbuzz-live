@@ -2,11 +2,16 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { logger } from '@/lib/logger';
 import { jsonError } from '@/server/http/response';
+import { getOrLoadCached, redisKeys } from '@/server/redis';
 import { MatchDomainError, getMatchScorecard } from '@/server/services/match-management-service';
 
 export async function GET(_request: NextRequest, context: { params: { id: string } }) {
   try {
-    const scorecard = await getMatchScorecard(context.params.id);
+    const scorecard = await getOrLoadCached(
+      redisKeys.matchScorecard(context.params.id, 'current'),
+      () => getMatchScorecard(context.params.id),
+      { bucket: 'match_scorecard', ttlSeconds: 2, stampedeLock: true }
+    );
     return NextResponse.json(
       {
         matchId: scorecard.matchId,

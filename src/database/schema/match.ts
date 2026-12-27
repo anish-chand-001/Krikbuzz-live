@@ -102,6 +102,7 @@ export const matches = pgTable(
     matchName: varchar('match_name', { length: 200 }).notNull(),
     matchFormat: matchFormatEnum('match_format').notNull().default('t20'),
     source: matchSourceEnum('source').notNull().default('simulator'),
+    isDemo: boolean('is_demo').notNull().default(false),
     matchStatus: matchStatusEnum('match_status').notNull().default('scheduled'),
     scheduledStartAt: timestamp('scheduled_start_at', { withTimezone: true }),
     startedAt: timestamp('started_at', { withTimezone: true }),
@@ -114,6 +115,7 @@ export const matches = pgTable(
   t => ({
     publicIdUnique: unique('matches_public_id_unique').on(t.publicId),
     statusStartIdx: index('matches_status_start_idx').on(t.matchStatus, t.scheduledStartAt),
+    sourceDemoIdx: index('matches_source_demo_idx').on(t.source, t.isDemo),
     venueIdx: index('matches_venue_idx').on(t.venueId),
     lastSeqNonNeg: check('matches_last_seq_non_negative', sql`${t.lastEventSequence} >= 0`),
     publicIdNotBlank: check('matches_public_id_not_blank', sql`char_length(trim(${t.publicId})) > 0`),

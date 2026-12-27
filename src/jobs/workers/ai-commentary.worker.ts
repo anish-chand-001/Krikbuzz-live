@@ -14,6 +14,10 @@ import { scanCommentaryLifecycleTransitions } from './commentary-lifecycle-poll'
 import { getFormatConfig } from '@/cricket/domain/FormatConfig';
 import { incCounter, recordTiming } from '@/lib/observability/metrics';
 import { logger } from '@/lib/logger';
+import {
+  checkAutomatedAiExecutionAllowed,
+  runWithAiConcurrencyPermit,
+} from '@/server/ai/ai-execution-gate';
 
 const provider = new GnaniProvider();
 const executor = new AiExecutor({ provider, timeoutMs: 5_500, maxConcurrent: 4 });
@@ -233,13 +237,31 @@ export class AiCommentaryWorker {
 
     const start = Date.now();
     try {
+      // Centralized AI execution gate: Demo Mode OFF or stale cycle => ZERO Gnani calls
+      if (!this.options.execute) {
+        const gate = await checkAutomatedAiExecutionAllowed({ matchId, cycleId });
+        if (!gate.allowed) {
+          const completed = await this.txRunner(tx =>
+            completeWorkItem(tx, item.id, item.ownershipGeneration)
+          );
+          incCounter('ai.commentary.batches.skipped_gate');
+          return completed ? 'duplicate' : 'lease_lost';
+        }
+      }
+
       const context = await this.buildContext(deliveryId, anchorSequence, startSequence, endSequence, triggerValue);
       if (context.event.deliveryId !== deliveryId || context.event.sequence !== anchorSequence ||
           context.batch.startSequence !== startSequence || context.batch.endSequence !== endSequence ||
           context.batch.deliveryCount !== deliveryCount || context.match.id === '') {
         throw new AiExecutionError('invalid_output', 'Authoritative commentary batch context did not match its sequence range.', false);
       }
-      const { generation, output } = await generateGroundedCommentary(context, requestId, this.execute);
+      const permitRes = await runWithAiConcurrencyPermit('llm', () =>
+        generateGroundedCommentary(context, requestId, this.execute)
+      );
+      if (!permitRes.executed) {
+        throw new AiExecutionError('rate_limited', `AI concurrency limit (${permitRes.reason})`, true);
+      }
+      const { generation, output } = permitRes.value;
       const persisted = await this.txRunner(async tx => {
         const [lockedMatch] = await tx.select().from(matches).where(eq(matches.id, matchId)).for('update');
         if (!lockedMatch) throw new Error('match_not_found');
