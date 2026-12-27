@@ -10,6 +10,8 @@ import { consume } from '@/lib/rate-limiter';
 import { logger } from '@/lib/logger';
 import { getClientIp, signAuthToken } from '@/server/auth/jwt';
 
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
 
 /**
  * Login endpoint aligned to mandatory PRD §22.1 contract:

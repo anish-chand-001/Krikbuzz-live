@@ -69,8 +69,13 @@ const nextConfig = {
   // SWC loader for faster builds
   swcMinify: true,
 
-  // Output as standalone for Docker deployments
-  output: 'standalone',
+  // Output as standalone for Docker deployments (let Vercel use its native output)
+  output: process.env.VERCEL ? undefined : 'standalone',
+
+  // Next.js 14.2.20: keep native C++ addons external so Webpack does not mis-bundle argon2.node
+  experimental: {
+    serverComponentsExternalPackages: ['argon2'],
+  },
 
   // Optimize bundles
   optimizeFonts: true,

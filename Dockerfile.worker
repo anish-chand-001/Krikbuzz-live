@@ -1,0 +1,42 @@
+# syntax=docker/dockerfile:1.7
+# Production multi-stage Dockerfile for Krikbuzz Live background runtimes:
+#   - Realtime WebSocket server: ["pnpm", "start:realtime"]  (port 4001, /ws, /health, /ready)
+#   - Simulator + AI workers:    ["pnpm", "start:simulator"] (desired_count=1)
+#   - Standalone commentary:     ["pnpm", "start:ai-commentary"]
+# Zero secrets or .env files are baked into this image.
+
+FROM node:22-alpine AS base
+ENV PNPM_HOME="/pnpm"
+ENV PATH="$PNPM_HOME:$PATH"
+RUN corepack enable && corepack prepare pnpm@9.15.9 --activate
+WORKDIR /app
+
+FROM base AS deps
+COPY package.json pnpm-lock.yaml ./
+# Runtime worker scripts execute TypeScript via `tsx`; install deps with frozen lockfile
+RUN pnpm install --frozen-lockfile --ignore-scripts
+
+FROM node:22-alpine AS runner
+ENV PNPM_HOME="/pnpm"
+ENV PATH="$PNPM_HOME:$PATH"
+ENV NODE_ENV=production
+WORKDIR /app
+
+RUN corepack enable && corepack prepare pnpm@9.15.9 --activate \
+  && addgroup --system --gid 1001 nodejs \
+  && adduser --system --uid 1001 worker
+
+COPY --from=deps --chown=worker:nodejs /app/node_modules ./node_modules
+COPY --chown=worker:nodejs package.json tsconfig.json drizzle.config.ts ./
+COPY --chown=worker:nodejs src ./src
+COPY --chown=worker:nodejs certs ./certs
+
+USER worker
+EXPOSE 4001
+
+STOPSIGNAL SIGTERM
+# Invoke tsx directly (zero Corepack download at boot, clean PID 1 SIGTERM forwarding).
+# Override command per ECS service:
+#   - realtime: ["./node_modules/.bin/tsx", "src/realtime/server/main.ts"]
+#   - workers:  ["./node_modules/.bin/tsx", "src/jobs/workers/main.ts"]
+CMD ["./node_modules/.bin/tsx", "src/realtime/server/main.ts"]

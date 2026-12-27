@@ -6,6 +6,8 @@ import { logger } from '@/lib/logger';
 import { getClientIp } from '@/server/auth/jwt';
 import { SignupError, signupFan, signupSchema } from '@/server/services/auth-service';
 
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
 
 /**
  * Mandatory PRD §22.1 endpoint:

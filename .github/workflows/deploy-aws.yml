@@ -1,0 +1,108 @@
+name: Deploy Krikbuzz Live to AWS ECS Fargate
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      deploy_target:
+        description: 'Target ECS services to deploy'
+        required: true
+        default: 'all'
+        type: choice
+        options: [all, web, realtime, workers]
+
+permissions:
+  id-token: write # Required for AWS IAM OIDC federation (zero static AWS access keys)
+  contents: read
+
+env:
+  AWS_REGION: eu-central-1
+  ECR_WEB_REPO: krikbuzz-live-web
+  ECR_WORKER_REPO: krikbuzz-live-worker
+  ECS_CLUSTER: krikbuzz-live-prod
+
+jobs:
+  verify:
+    name: Type-check, Unit Tests & Production Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm type-check
+      - run: pnpm test
+      - run: pnpm build
+
+  build-and-deploy:
+    name: Build, Scan, Push ECR & Roll Out ECS
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: production # Requires protected branch + explicit owner approval in GitHub Settings
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build & push web image
+        if: github.event.inputs.deploy_target == '' || github.event.inputs.deploy_target == 'all' || github.event.inputs.deploy_target == 'web'
+        env:
+          REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker build \
+            --build-arg NEXT_PUBLIC_APP_URL="${{ vars.PROD_APP_URL }}" \
+            --build-arg NEXT_PUBLIC_API_URL="${{ vars.PROD_APP_URL }}" \
+            --build-arg NEXT_PUBLIC_WS_URL="${{ vars.PROD_WS_URL }}" \
+            -t "$REGISTRY/$ECR_WEB_REPO:$IMAGE_TAG" \
+            -t "$REGISTRY/$ECR_WEB_REPO:latest" \
+            -f Dockerfile .
+          docker push "$REGISTRY/$ECR_WEB_REPO:$IMAGE_TAG"
+          docker push "$REGISTRY/$ECR_WEB_REPO:latest"
+
+      - name: Build & push worker/realtime image
+        if: github.event.inputs.deploy_target == '' || github.event.inputs.deploy_target == 'all' || github.event.inputs.deploy_target == 'realtime' || github.event.inputs.deploy_target == 'workers'
+        env:
+          REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker build \
+            -t "$REGISTRY/$ECR_WORKER_REPO:$IMAGE_TAG" \
+            -t "$REGISTRY/$ECR_WORKER_REPO:latest" \
+            -f Dockerfile.worker .
+          docker push "$REGISTRY/$ECR_WORKER_REPO:$IMAGE_TAG"
+          docker push "$REGISTRY/$ECR_WORKER_REPO:latest"
+
+      - name: Scan images with Trivy (HIGH/CRITICAL report)
+        uses: aquasecurity/trivy-action@0.28.0
+        continue-on-error: true
+        with:
+          image-ref: '${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_WEB_REPO }}:${{ github.sha }}'
+          severity: 'HIGH,CRITICAL'
+          format: 'table'
+
+      - name: Force new ECS deployment & wait for stability
+        run: |
+          for svc in krikbuzz-web krikbuzz-realtime krikbuzz-workers; do
+            aws ecs update-service --cluster "$ECS_CLUSTER" --service "$svc" --force-new-deployment --region "$AWS_REGION"
+          done
+          aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services krikbuzz-web krikbuzz-realtime krikbuzz-workers --region "$AWS_REGION"
+
+      - name: Production smoke test
+        run: |
+          curl -fsS "${{ vars.PROD_APP_URL }}/api/health" | grep -q '"ok"'
+          curl -fsS "${{ vars.PROD_APP_URL }}/api/ready" | grep -q '"ready"'
