@@ -175,10 +175,45 @@ export type AppEnv = z.infer<typeof envSchema>;
  * Parse and validate an arbitrary env record without ever leaking secret values
  * in thrown error messages.
  */
-export function parseEnv(raw: Record<string, string | undefined>): AppEnv {
+export function parseEnv(
+  raw: Record<string, string | undefined>,
+  options?: { deferProdSecrets?: boolean }
+): AppEnv {
+  const skipProdSecrets =
+    Boolean(options?.deferProdSecrets) &&
+    raw.NODE_ENV === 'production' &&
+    (!raw.DATABASE_URL || !raw.JWT_SECRET);
+
   const result = envSchema.safeParse(raw);
   if (!result.success) {
-    const details = result.error.issues
+    const filteredIssues = skipProdSecrets
+      ? result.error.issues.filter(
+          issue =>
+            !(
+              (issue.path[0] === 'DATABASE_URL' &&
+                issue.message === 'DATABASE_URL is required in production') ||
+              (issue.path[0] === 'JWT_SECRET' &&
+                issue.message === 'JWT_SECRET is required in production')
+            )
+        )
+      : result.error.issues;
+
+    if (filteredIssues.length === 0) {
+      // Only deferred build-phase secrets were absent; parse leniently without losing defaults
+      const fallbackRaw: Record<string, string | undefined> = {
+        ...raw,
+        DATABASE_URL: raw.DATABASE_URL || 'postgresql://build-deferred:build-deferred@127.0.0.1:5432/build',
+        JWT_SECRET: raw.JWT_SECRET || 'build-deferred-placeholder-never-used-at-runtime-000',
+      };
+      const parsed = envSchema.parse(fallbackRaw);
+      return {
+        ...parsed,
+        DATABASE_URL: raw.DATABASE_URL || undefined,
+        JWT_SECRET: raw.JWT_SECRET || undefined,
+      };
+    }
+
+    const details = filteredIssues
       .map(issue => `${issue.path.join('.') || 'env'}: ${issue.message}`)
       .join('; ');
     throw new Error(`Invalid environment configuration: ${details}`);
@@ -204,9 +239,11 @@ export function requireJwtSecret(current: AppEnv = env): string {
   return current.JWT_SECRET;
 }
 
-// Parse current process environment safely.
-// In test mode with unset optional values, parsing succeeds without requiring Redis/AI keys.
-export const env: AppEnv = parseEnv(process.env);
+// Next.js sets NEXT_PHASE='phase-production-build' exclusively while compiling/collecting
+// page data during `next build`. Runtime processes (Vercel handlers, next start, workers)
+// ALWAYS enforce strict required DATABASE_URL & JWT_SECRET checks.
+const isNextBuildPhase = process.env.NEXT_PHASE === 'phase-production-build';
+export const env: AppEnv = parseEnv(process.env, { deferProdSecrets: isNextBuildPhase });
 
 export const {
   NODE_ENV,
